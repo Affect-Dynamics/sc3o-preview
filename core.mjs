@@ -1,0 +1,38 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import {pathToFileURL} from 'node:url';
+import {createHash,randomUUID} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+export const MAX_BYTES=1048576;
+const hash=b=>createHash('sha256').update(b).digest('hex');
+const filePattern=/^(pep|context|contract|capability)\/[A-Za-z0-9_-]+\.(pep|context|contract|capability)$/;
+export function validateProject(p){
+ if(!p||typeof p.name!=='string'||!p.name.trim()||p.name.length>100||!['native','transfer'].includes(p.kind)||!p.files||Array.isArray(p.files)||typeof p.files!=='object'||!p.input||Array.isArray(p.input)||typeof p.input!=='object')throw Error('Invalid project');
+ const entries=Object.entries(p.files);if(entries.length<1||entries.length>40||!Object.hasOwn(p.files,p.entry)||!/^pep\//.test(p.entry))throw Error('Invalid entry or file count');
+ let bytes=0;for(const [name,value] of entries){if(!filePattern.test(name)||name.split('/')[0]!==name.split('.').at(-1)||typeof value!=='string')throw Error('Invalid native file path');bytes+=Buffer.byteLength(value);}
+ if(bytes>256*1024||Buffer.byteLength(JSON.stringify(p.input))>16*1024)throw Error('Project too large');
+ return p;
+}
+export async function writeProject(p,dir){validateProject(p);for(const [name,value] of Object.entries(p.files)){const dest=path.join(dir,name);await fs.mkdir(path.dirname(dest),{recursive:true});await fs.writeFile(dest,value,{flag:'wx'});}}
+export async function loadRuntime(root=process.env.IC3O_ROOT){if(!root)throw Error('Set IC3O_ROOT to your IC3O checkout in .env');try{const runtime=await import(pathToFileURL(path.resolve(root,'runtime.mjs')).href);if(!['load','inspect','run'].every(k=>typeof runtime[k]==='function'))throw Error('Invalid runtime');return runtime;}catch(e){throw Error('Cannot load IC3O runtime: '+e.message);}}
+export function connectionStatus(env=process.env){return {azure:{configured:!!env.AZURE_BLOB_URL,mode:'Single read-only blob URL / SAS, stored on host'},boxlite:{configured:!!env.BOXLITE_BOX,box:env.BOXLITE_BOX||null,context:env.BOXLITE_CONTEXT||'current CLI context'},runtime:{configured:!!env.IC3O_ROOT}};}
+export function blobURL(raw){let url;try{url=new URL(raw);}catch{throw Error('Invalid Azure blob configuration');}if(url.protocol!=='https:'||!/^([a-z0-9]{3,24})\.blob\.core\.windows\.net$/.test(url.hostname)||url.username||url.password||url.port||url.hash||url.pathname.split('/').filter(Boolean).length<2)throw Error('Use an HTTPS Azure Blob Storage object URL');return url;}
+export async function acquireBlob(raw,limit,fetcher=fetch){const url=blobURL(raw);let response;try{response=await fetcher(url,{redirect:'error',signal:AbortSignal.timeout(30000)});}catch{throw Error('Azure blob fetch failed (check host connection and SAS)');}if(!response.ok)throw Error(`Azure blob returned HTTP ${response.status}`);const advertised=Number(response.headers.get('content-length'));if(advertised>limit){await response.body?.cancel();throw Error('Blob exceeds intake limit');}const reader=response.body?.getReader();if(!reader)throw Error('Azure blob response has no body');let size=0;const chunks=[];try{while(true){const {value,done}=await reader.read();if(done)break;size+=value.length;if(size>limit)throw Error('Blob exceeds intake limit');chunks.push(Buffer.from(value));}}catch(e){await reader.cancel().catch(()=>{});throw Error(e.message==='Blob exceeds intake limit'?e.message:'Azure blob stream failed');}return Buffer.concat(chunks);}
+export function runBoxlite(args,env=process.env,runner=spawnSync){const prefix=env.BOXLITE_CONTEXT?['--context',env.BOXLITE_CONTEXT]:[];const childEnv={...env};delete childEnv.AZURE_BLOB_URL;const result=runner('boxlite',[...prefix,...args],{encoding:'utf8',timeout:30000,maxBuffer:65536,env:childEnv,windowsHide:true});if(result.error||result.status!==0)throw Error(`BoxLite ${args[0]} failed (${result.error?.code||result.status||'unknown'}). Check CLI auth, box and permissions.`);return result.stdout||'';}
+export function deliverBlob(bytes,local,env=process.env,runner=spawnSync){const box=env.BOXLITE_BOX;if(!box||!(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,100}$/.test(box)))throw Error('Configure a valid existing BOXLITE_BOX');const target='/home/node/sc3o-'+randomUUID()+'.blob';let verified=false;try{runBoxlite(['cp',local,`${box}:${target}`],env,runner);const result=runBoxlite(['exec',box,'--','node','-e',`const fs=require('node:fs');const c=require('node:crypto');const b=fs.readFileSync(process.argv[1]);console.log(JSON.stringify({digest:c.createHash('sha256').update(b).digest('hex'),size:b.length}));`,target],env,runner);let receipt;try{receipt=JSON.parse(result.trim());}catch{throw Error('Invalid BoxLite receipt');}if(receipt.digest!==hash(bytes)||receipt.size!==bytes.length)throw Error('BoxLite receipt mismatch');verified=true;return {box,digest:receipt.digest,size:receipt.size,verified};}finally{try{runBoxlite(['exec',box,'--','node','-e',`require('node:fs').rmSync(process.argv[1],{force:true})`,target],env,runner);}catch{if(verified)throw Error('Transfer verified but remote cleanup failed');}}}
+export async function executeProject(p,{action='run',live=false,runtime,env=process.env,fetcher=fetch,runner=spawnSync}={}){
+ validateProject(p);const native=runtime||await loadRuntime(env.IC3O_ROOT);const dir=await fs.mkdtemp(path.join(os.tmpdir(),'sc3o-'));const trace=[],hostTrace=[];let output=null,inspection=null;
+ try{await writeProject(p,dir);const network=native.load(path.join(dir,p.entry));inspection=native.inspect(network);if(action==='inspect')return {ok:true,inspection,trace,hostTrace};let input=p.input,execution=null;
+ if(p.kind==='transfer'){
+  const limit=p.input.limit;if(!Number.isSafeInteger(limit)||limit<0||limit>MAX_BYTES)throw Error(`Limit must be an integer from 0 to ${MAX_BYTES}`);
+  // Local preview intentionally accepts only one root-level delivery. Reject nested effects before acquisition.
+  const check=(n,root=true)=>{for(const s of n.steps||[]){if(s.effect&&(!root||s.ref!=='boxlite-delivery.capability'||s.native!=='deliver'))throw Error('Only the root BoxLite delivery effect is supported');if(s.child)check(s.child,false);}if(n.sidechains?.length)throw Error('Sidechains are not supported by the transfer adapter');};check(network);
+  const effects=network.steps.filter(s=>s.effect);if(effects.length!==1)throw Error('Transfer requires exactly one BoxLite delivery effect');
+  const bytes=live?await acquireBlob(env.AZURE_BLOB_URL,limit,fetcher):Buffer.from('sc3o sample blob\n');const digest=hash(bytes);input={digest,size:bytes.length,limit};hostTrace.push({kind:'Intake adapter',service:live?'Azure Blob Storage':'Simulated Azure',size:bytes.length,digest,passed:true});
+  const local=path.join(dir,'payload.bin');await fs.writeFile(local,bytes,{mode:0o600});
+  execution={deliver({args,step}){if(step.ref!=='boxlite-delivery.capability'||args.digest!==digest||args.size!==bytes.length)throw Error('Delivery arguments do not match acquired blob');const receipt=live?deliverBlob(bytes,local,env,runner):{digest,size:bytes.length,verified:true,simulated:true};hostTrace.push({kind:'Delivery adapter',service:live?'BoxLite':'Simulated BoxLite',...receipt,passed:true});return true;}};
+ }else if(live)throw Error('Live adapters are only supported by the transfer template');
+ const result=native.run(network,input,trace,undefined,[],execution);output=result.output;return {ok:true,inspection,output,trace,hostTrace,mode:p.kind==='transfer'?(live?'live':'simulation'):'native'};
+ }catch(e){return {ok:false,error:e.message,inspection,output,trace,hostTrace};}finally{await fs.rm(dir,{recursive:true,force:true});}
+}

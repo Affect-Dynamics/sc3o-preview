@@ -1,0 +1,32 @@
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {fresh} from './templates.mjs';
+import {executeProject,validateProject,connectionStatus} from './core.mjs';
+const root=path.dirname(fileURLToPath(import.meta.url));
+const port=Number(process.env.SC3O_PORT||8788), origin=`http://127.0.0.1:${port}`;
+const dir=path.resolve(process.env.SC3O_DATA||path.join(root,'.sc3o')), db=path.join(dir,'workspace.json');
+await fs.mkdir(dir,{recursive:true,mode:0o700});
+let state;try{state=JSON.parse(await fs.readFile(db,'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;state={projects:[{id:randomUUID(),...fresh('order')},{id:randomUUID(),...fresh('transfer')}],runs:[]};}
+let busy=false;let writes=Promise.resolve();function save(){const contents=JSON.stringify(state,null,2);writes=writes.catch(()=>{}).then(async()=>{const tmp=db+'.'+randomUUID();await fs.writeFile(tmp,contents,{mode:0o600});await fs.rename(tmp,db);});return writes;}
+await save();
+const assets={'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/graph.mjs':['graph.mjs','text/javascript'],'/graph-ui.mjs':['graph-ui.mjs','text/javascript'],'/style.css':['style.css','text/css']};
+function json(res,status,value){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(value));}
+async function body(req){if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Error('JSON required');let size=0,chunks=[];for await(const chunk of req){size+=chunk.length;if(size>512*1024)throw Error('Request too large');chunks.push(chunk);}return JSON.parse(Buffer.concat(chunks).toString());}
+const server=http.createServer(async(req,res)=>{try{
+ res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");res.setHeader('Referrer-Policy','no-referrer');
+ if(req.headers.host!==`127.0.0.1:${port}`)return json(res,403,{error:'Use the exact loopback URL '+origin});
+ const url=new URL(req.url,origin),method=req.method;
+ if(method!=='GET'&&req.headers.origin!==origin)return json(res,403,{error:'Origin rejected'});
+ if(method==='GET'&&Object.hasOwn(assets,url.pathname)){const [file,type]=assets[url.pathname];res.writeHead(200,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store'});return res.end(await fs.readFile(path.join(root,'public',file)));}
+ if(method==='GET'&&url.pathname==='/api/workspace')return json(res,200,{...state,connections:connectionStatus()});
+ if(method==='POST'&&url.pathname==='/api/projects'){const {template}=await body(req);if(state.projects.length>=50)throw Error('Workspace project limit reached');const p={id:randomUUID(),...fresh(template)};state.projects.push(p);await save();return json(res,201,p);}
+ const match=url.pathname.match(/^\/api\/projects\/([a-f0-9-]+)(?:\/(inspect|run))?$/);if(match){const [,id,action]=match;const i=state.projects.findIndex(p=>p.id===id);if(i<0)return json(res,404,{error:'Unknown project'});
+ if(method==='PUT'&&!action){const p=validateProject(await body(req));state.projects[i]={id,name:p.name,kind:p.kind,entry:p.entry,files:p.files,input:p.input};await save();return json(res,200,state.projects[i]);}
+ if(method==='POST'&&action){const opts=await body(req);if(busy)return json(res,409,{error:'Another execution is active'});busy=true;try{const result=await executeProject(structuredClone(state.projects[i]),{action,live:opts.live===true});if(action==='run'){const run={id:randomUUID(),projectId:id,projectName:state.projects[i].name,at:new Date().toISOString(),...result};state.runs.unshift(run);state.runs=state.runs.slice(0,20);await save();return json(res,200,run);}return json(res,200,result);}finally{busy=false;}}
+ }
+ return json(res,404,{error:'Not found'});
+}catch(e){return json(res,400,{error:e.message});}});
+server.listen(port,'127.0.0.1',()=>console.log('sc3o local developer workspace: '+origin));

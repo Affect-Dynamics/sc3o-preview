@@ -1,0 +1,70 @@
+# sc3o / developer workspace
+
+**0.3.0 · local preview · trusted single operator only**
+
+sc3o is the proposed hosted workspace above the open-source IC3O framework. This is the first local baseline, not a publicly deployable SaaS. It does not replace IC3O or introduce a second workflow DSL. The native files are the source of truth; the visual editor compiles typed data dependencies back into native PEP source, and validation/execution call the actual IC3O runtime from an existing checkout.
+
+## Run it
+
+Requires Node.js 22.13+ (22.16 or newer recommended), and your existing IC3O checkout. Implemented against the documented runtime interface at commit `8e8d35c76ff1a6a32dff3fcb28d409ffa45b88e0`; the checkout is not included. No npm packages are required.
+
+```bash
+cd sc3o-v03
+cp .env.example .env
+# Edit IC3O_ROOT if your checkout lives elsewhere.
+npm start
+```
+
+Open **http://127.0.0.1:8788** (the exact address, not localhost). Keep the server on loopback. Windows users can launch it in Ubuntu 24.04 WSL and open the browser on Windows. If loopback forwarding is disabled, resolve that before proceeding; do not expose the server to the internet.
+
+Start with **Order allocation**. Click Validate, then Run pipeline. Expected Outtake: `{"allocation":5,"total":1250,"remaining":0}`. Change requested, available or a contract and run again. Create a pipeline from either template, edit and add native files, switch entry PEP, inspect traces, and export. No commit, DCO, PR, registry push or cloud deployment is needed for the local loop.
+
+## Upgrade from 0.2.0 or 0.1.0
+
+Stop the old server. Extract this archive beside the old directory. Copy only your old `.env` and `.sc3o` directory into the new `sc3o-v03` directory, if they exist. Do not overwrite the new application files with old files. Existing project records use the same schema. Keep the old directory as a backup.
+
+## Graph editor
+
+The canvas occupies the available workspace. Open the searchable capability picker with **+ Node**, select a node to show Properties, and open Source, Input / output or Trace only when needed. Click a dock tab again to close it. Escape closes the graph tools and cancels a pending wire. Open Order allocation for a working fan-out example, or create an Empty pipeline. Click a palette item to add a capability. Drag nodes to arrange them. Drag an output port to an input port, click the two ports in succession, or select bindings from the inspector. The v0.2 wire renderer passed a numeric control-point offset rather than a path command; v0.3 uses the actual cubic path and tests all nine default order wires. Reuse a producer for multiple consumers; join independent paths at a capability with multiple inputs. Add an Outtake by wiring a producer into the Add result port. To edit input fields, select Intake; to remove a result, select Outtake. Click Apply to compile the draft to native source, or Save / Validate / Run to compile automatically. Undo reverses unapplied graph edits; Discard restores the last applied source. Unwired inputs, type mismatches, cycles and effects as data producers are rejected. Node arrangement is stored in local browser storage; it is not execution order. The Fit and Auto layout controls help navigate the canvas.
+
+The graph view supports built-in arithmetic/hash primitives and single-output local capabilities and nested PEPs. Select a PEP from the dropdown to edit its internal graph. Other native constructs or unresolved Mode references can still be edited in source; the graph reports unsupported signatures instead of silently dropping steps. Graph apply canonicalizes formatting and does not preserve source comments. Renaming a binding updates wire references and Outtake but does not rewrite arbitrary contract/context expressions: edit and validate those explicitly. New input fields also need matching invocation JSON. Save, Validate, Run and Export compile pending graph changes first; invalid graphs fail rather than silently saving incomplete bindings. The native runtime still determines actual execution semantics; fan-out and joins are dependency relationships, not concurrent execution or conditional branches. No separate scheduler or switch-node DSL is introduced. The Azure adapter is still a special host-side intake and a root deferred effect, not a general external-node engine.
+
+## Azure to BoxLite
+
+The second template is explicitly simulated by default, using a fixed sample blob. To run a real transfer:
+
+1. Obtain a read-only URL for a single test blob in Azure Blob Storage (public blob or short-lived read-only SAS). Use an object URL on `*.blob.core.windows.net`, not an account key. Do not put the SAS in a PEP, input JSON, or exported bundle.
+2. Authenticate the BoxLite CLI in your shell and verify `boxlite list`. Choose a trusted existing Node-based box with writable `/home/node` (e.g. breezy-duck). The CLI must support `cp` and `exec BOX -- COMMAND`. The adapter uses the current CLI context unless `BOXLITE_CONTEXT` is configured.
+3. Put the URL and box name in `.env` (`AZURE_BLOB_URL`, `BOXLITE_BOX`), restrict access to the file (`chmod 600 .env`), and restart the dashboard. The connection page indicates configuration, not actual connectivity.
+4. Select **Azure to BoxLite**, keep `limit` at or below 1 MiB, open the Input / output dock, tick the live option, and run. This fetches a bounded blob, computes its digest and size, and passes those into the native PEP. The runtime checks the contract, then invokes the trusted delivery binding. The adapter copies bytes to a unique path in the box, checks SHA-256 and length using Node.js, and attempts cleanup. The receipt is separate from native Outtake. No arbitrary command field or Azure credential is passed to the box.
+
+The Azure acquisition is a host-side read before native contract evaluation. The BoxLite write is a synchronous native root-level effect after the root Guarantees. Nested effects and sidechains are rejected for this template. It is not general async external capability composition. The transfer is not a durable file-delivery service: the temporary remote copy is removed; interrupted transfers or failed cleanup can leave a file behind. The host error is reported without dumping provider output or credential values. Use non-sensitive sample data.
+
+## Export and tests
+
+The dashboard exports a portable JSON bundle of native files. To unpack into a new directory:
+
+```bash
+npm run export -- order-allocation.json ./native-project
+node /path/to/ic3o/cli.mjs inspect ./native-project/pep/order.pep
+```
+
+For transfer definitions, the host delivery binding is required; plain CLI execution intentionally fails closed. Input JSON and the entry filename are also stored in the exported bundle. Workspace data and the last 20 execution records live in `.sc3o/workspace.json`. Keep secrets and sensitive inputs out of it. Do not share the state file publicly.
+
+```bash
+npm test
+# Also exercise the real native runtime, using your local checkout:
+IC3O_ROOT=/mnt/c/Users/jjtur/dev/ic3o-developer-preview npm test
+```
+
+The default tests use a runtime boundary double and mocked external adapters, plus native graph compiler unit tests. Browser automation was blocked by environment policy; verify visual interactions locally. The opt-in integration test uses the actual runtime and verifies both sample PEPs and a rejected contract. Actual cloud transfer requires your credentials and box.
+
+## Public preview gates
+
+Before deploying to `sc3o.affectdynamics.ad`, implement authentication and workspace authorization, isolate every tenant's native compiler/runtime and files in a separate worker, restrict reference resolution to authorized roots, use a secret vault with per-connection credentials, enforce egress allowlists and resource/time/usage limits, add asynchronous execution jobs and cancellation, rate limits, redacted traces, deletion/retention policy, and audit logging. Do not reverse-proxy this local server publicly. The native runtime trusts local definitions, and synchronous CLI delivery can block the local server for the duration of a transfer.
+
+Proposed next milestone: explicit conditional routing, tenant-private workspaces, capability adapter interfaces with typed return values and async semantics, user-created connection records and BoxLite environment provisioning. The initial adapters are deliberately narrow. No production credentials, domain deployment, or repository changes are included.
+
+## v0.3 verification
+
+The renderer regression test uses a minimal DOM implementation to inspect the actual SVG path attributes, not a screenshot. It also tests the default hidden tool panels, graph edit undo, filtering the palette and applying a graph. Full browser pointer interaction and live cloud execution require local verification.

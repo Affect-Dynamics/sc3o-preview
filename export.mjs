@@ -1,0 +1,2 @@
+import fs from 'node:fs/promises';import path from 'node:path';import {writeProject} from './core.mjs';
+const [, , source,destination]=process.argv;if(!source||!destination)throw Error('Usage: npm run export -- project.json ./native-project');const p=JSON.parse(await fs.readFile(source,'utf8'));await fs.mkdir(destination,{recursive:false});await writeProject(p,path.resolve(destination));console.log('Entry: '+path.join(destination,p.entry));
