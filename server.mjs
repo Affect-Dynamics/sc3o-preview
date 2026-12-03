@@ -4,6 +4,8 @@ import path from 'node:path';
 import {randomUUID,createHash,timingSafeEqual} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {fresh} from './templates.mjs';
+import {openInfrastructure,initialInfrastructure} from './infrastructure.mjs';
+import {createBoxliteProvider} from './boxlite-provider.mjs';
 import {executeProject,validateProject,connectionStatus,loadRuntime} from './core.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url));
 const port=Number(process.env.SC3O_PORT||8788), origin=`http://127.0.0.1:${port}`;
@@ -38,6 +40,9 @@ if(process.env.SC3O_REQUIRE_RUNTIME==='1')await loadRuntime();
 const dir=path.resolve(process.env.SC3O_DATA||path.join(root,'.sc3o')), db=path.join(dir,'workspace.json');
 let state;let busy=false;let writes=Promise.resolve();
 let demoBusy=false,demoWindow=0,demoCount=0;
+let infrastructure=null,provider=null;
+const demoInfrastructure={...initialInfrastructure(),connected:false};
+function infraView(){return demoMode?demoInfrastructure:infrastructure.snapshot();}
 function save(){if(demoMode)throw Error('Demo state is read-only');const contents=JSON.stringify(state,null,2);writes=writes.catch(()=>{}).then(async()=>{const tmp=db+'.'+randomUUID();await fs.writeFile(tmp,contents,{mode:0o600});await fs.rename(tmp,db);});return writes;}
 if(demoMode){
  const projects=['order','transfer'].map(kind=>({id:randomUUID(),...fresh(kind)}));
@@ -52,7 +57,10 @@ if(demoMode){
 }else{
  await fs.mkdir(dir,{recursive:true,mode:0o700});
  try{state=JSON.parse(await fs.readFile(db,'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;state={projects:[{id:randomUUID(),...fresh('order')},{id:randomUUID(),...fresh('transfer')}],runs:[]};}
+ for(const p of state.projects)p.serverUid??='P001';
  await save();
+ provider=createBoxliteProvider({root});
+ infrastructure=await openInfrastructure(path.join(dir,'infrastructure.json'),{provider});
 }
 const assets={'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/graph.mjs':['graph.mjs','text/javascript'],'/graph-ui.mjs':['graph-ui.mjs','text/javascript'],'/demo-api.mjs':['demo-api.mjs','text/javascript'],'/style.css':['style.css','text/css']};
 function json(res,status,value){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(value));}
@@ -77,7 +85,7 @@ const server=http.createServer(demoMode?{requestTimeout:15000,headersTimeout:100
  const url=new URL(req.url,requestOrigin);
  if(method==='GET'&&Object.hasOwn(assets,url.pathname)){const [file,type]=assets[url.pathname];res.writeHead(200,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store'});return res.end(await fs.readFile(path.join(root,'public',file)));}
  if(method==='GET'&&url.pathname==='/healthz'){let runtime=false;try{await loadRuntime();runtime=true;}catch{}return json(res,runtime?200:503,{ok:runtime,runtime,liveEnabled:process.env.SC3O_LIVE_ENABLED!=='0'});}
- if(method==='GET'&&url.pathname==='/api/workspace')return json(res,200,{...state,connections:demoMode?{liveEnabled:false,azure:{configured:false,mode:'Demo only'},boxlite:{configured:false,box:null,context:'Demo only'},runtime:{configured:true}}:connectionStatus()});
+ if(method==='GET'&&url.pathname==='/api/workspace')return json(res,200,{...state,infrastructure:infraView(),connections:demoMode?{liveEnabled:false,azure:{configured:false,mode:'Demo only'},boxlite:{configured:false,box:null,context:'Demo only'},runtime:{configured:true}}:connectionStatus()});
  if(demoMode&&method==='POST'&&url.pathname==='/api/demo/order'){
   // Only three bounded numbers can enter this fixed, trusted PEP. Never accept files,
   // graph definitions, credentials, paths, or adapter configuration from an anonymous caller.
@@ -95,10 +103,16 @@ const server=http.createServer(demoMode?{requestTimeout:15000,headersTimeout:100
   }finally{demoBusy=false;}
  }
  if(demoMode)return json(res,405,{error:'Demo workspace is read-only on the server; edits stay in your browser'});
- if(method==='POST'&&url.pathname==='/api/projects'){const {template}=await body(req);if(state.projects.length>=50)throw Error('Workspace project limit reached');const p={id:randomUUID(),...fresh(template)};state.projects.push(p);await save();return json(res,201,p);}
+ if(method==='GET'&&url.pathname==='/api/infrastructure')return json(res,200,infraView());
+ if(method==='POST'&&url.pathname==='/api/infrastructure/connect'){const {key}=await body(req,2048);await provider.connect(key);return json(res,200,infraView());}
+ if(method==='POST'&&url.pathname==='/api/infrastructure/types')return json(res,201,await infrastructure.addType(await body(req,2048)));
+ if(method==='POST'&&url.pathname==='/api/infrastructure/servers')return json(res,202,await infrastructure.provision(await body(req,2048)));
+ const serverAction=url.pathname.match(/^\/api\/infrastructure\/servers\/([A-Z][0-9]{3,})\/(check|retire)$/);
+ if(method==='POST'&&serverAction){const [,uid,action]=serverAction;return json(res,202,await (action==='check'?infrastructure.refresh(uid):infrastructure.retire(uid)));}
+ if(method==='POST'&&url.pathname==='/api/projects'){const {template}=await body(req);if(state.projects.length>=50)throw Error('Workspace project limit reached');const p={id:randomUUID(),...fresh(template),serverUid:'P001'};state.projects.push(p);await save();return json(res,201,p);}
  const match=url.pathname.match(/^\/api\/projects\/([a-f0-9-]+)(?:\/(inspect|run))?$/);if(match){const [,id,action]=match;const i=state.projects.findIndex(p=>p.id===id);if(i<0)return json(res,404,{error:'Unknown project'});
- if(method==='PUT'&&!action){const p=validateProject(await body(req));state.projects[i]={id,name:p.name,kind:p.kind,entry:p.entry,files:p.files,input:p.input};await save();return json(res,200,state.projects[i]);}
- if(method==='POST'&&action){const opts=await body(req);if(busy)return json(res,409,{error:'Another execution is active'});busy=true;try{const result=await executeProject(structuredClone(state.projects[i]),{action,live:opts.live===true});if(action==='run'){const run={id:randomUUID(),projectId:id,projectName:state.projects[i].name,at:new Date().toISOString(),...result};state.runs.unshift(run);state.runs=state.runs.slice(0,20);await save();return json(res,200,run);}return json(res,200,result);}finally{busy=false;}}
+ if(method==='PUT'&&!action){const p=validateProject(await body(req));const serverUid=p.serverUid??'P001';infrastructure.lookup(serverUid);state.projects[i]={id,name:p.name,kind:p.kind,entry:p.entry,files:p.files,input:p.input,serverUid};await save();return json(res,200,state.projects[i]);}
+ if(method==='POST'&&action){const opts=await body(req);if(busy)return json(res,409,{error:'Another execution is active'});busy=true;try{const project=structuredClone(state.projects[i]),uid=project.serverUid??'P001';const options={action,live:opts.live===true};const result={...(uid==='P001'?await executeProject(project,options):await infrastructure.execute(uid,project,options)),serverUid:uid};if(action==='run'){const run={id:randomUUID(),projectId:id,projectName:state.projects[i].name,at:new Date().toISOString(),...result};state.runs.unshift(run);state.runs=state.runs.slice(0,20);await save();return json(res,200,run);}return json(res,200,result);}finally{busy=false;}}
  }
  return json(res,404,{error:'Not found'});
 }catch(e){return json(res,400,{error:e.message});}});

@@ -34,8 +34,12 @@ test "$(git -C "$app" rev-parse HEAD)" = "$1"
 cd "$app"
 if [[ ! -f "$base/ic3o/REVISION" ]]; then sh deploy/install-runtime.sh "$base/ic3o"; fi
 test "$(cat "$base/ic3o/REVISION")" = 8e8d35c76ff1a6a32dff3fcb28d409ffa45b88e0
-export IC3O_ROOT="$base/ic3o" SC3O_DATA="$base/workspace" SC3O_PORT=8788 SC3O_BIND=127.0.0.1 SC3O_REQUIRE_RUNTIME=1 SC3O_LIVE_ENABLED=0
+export SC3O_REVISION="$1" IC3O_ROOT="$base/ic3o" SC3O_DATA="$base/workspace" SC3O_PORT=8788 SC3O_BIND=127.0.0.1 SC3O_REQUIRE_RUNTIME=1 SC3O_LIVE_ENABLED=0
 npm test
+if [[ "$2" != --demo ]]; then
+  bash deploy/install-boxlite.sh "$base/bin"
+  export SC3O_BOXLITE_BIN="$base/bin/boxlite"
+fi
 if [[ "$2" == --public || "$2" == --demo ]]; then
   export SC3O_BIND=0.0.0.0 SC3O_PRIVATE_DEPLOY=1 SC3O_PUBLIC_MODE=1
   export SC3O_PUBLIC_ORIGIN_FILE="$base/public-origin" SC3O_OPERATOR_PASSWORD_FILE="$base/operator-password"

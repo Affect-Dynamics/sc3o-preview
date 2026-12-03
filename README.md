@@ -1,6 +1,6 @@
 # sc3o / developer workspace
 
-**0.6.0 · private deployable preview · trusted single operator only**
+**0.7.0 · Primary and server registry · trusted single operator only**
 
 sc3o is the proposed hosted workspace above the open-source IC3O framework. This is the first local baseline, not a publicly deployable SaaS. It does not replace IC3O or introduce a second workflow DSL. The native files are the source of truth; the visual editor compiles typed data dependencies back into native PEP source, and validation/execution call the actual IC3O runtime from an existing checkout.
 
@@ -88,3 +88,7 @@ The neutral graphite palette and v0.4 canvas-first layout stay. Use the ? button
 - Editor-only: pin/lock, collapse while preserving ports, resize, named groups and notes, reroute points, minimap, bookmarks, snap/align/distribute, typed wire insertion/reconnection, configurable shortcuts, cross-tab clipboard, project tabs and portable layout metadata, workflow import, command palette, searchable capability catalog.
 - Native composition: extract selection to a PEP with explicit boundary inputs/outputs and reviewed contracts, nested breadcrumb navigation, reusable Mode publishing. Never silently move or discard requirements, guarantees, or effect boundaries.
 - Execution: job queue, cancel, retries with explicit idempotency, node-level trace highlighting, value inspection and profiling, failure localization and partial evaluation of pure capabilities. Bypass/mute and cached/partial execution must not skip contract checks or replay side effects. These need runtime/host semantics before UI controls can be considered functional.
+
+## Execution infrastructure
+
+P001 is the default execution environment. Additional servers have a function prefix and one deployment-wide increasing number (D002, G003, T004). Register new types in Environments. Connect BoxLite Cloud on an authenticated Primary, provision a private server, then choose its UID in the pipeline toolbar. The full native pipeline runs there through the remote CLI; native definitions are unchanged. Anonymous demo mode cannot provision infrastructure.
