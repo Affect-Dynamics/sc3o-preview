@@ -27,3 +27,24 @@ test('renderer emits actual wire paths, opens with panels closed, supports undo'
   $('toggle-palette').onclick();assert.equal(palette.hidden,false);$('palette-search').value='sha256';$('palette-search').oninput();assert.equal($('graph-palette').children.length,1);$('close-palette').onclick();assert.equal(palette.hidden,true);
   editor.apply();assert.match(applied,/allocation = allocation.pep\(requested, available\)/);
 });
+
+test('Comfy-style copy, duplicate, delete, redo and typed internal bindings',()=>{
+ const elements=new Map(),palette=new Element(),inspector=new Element(),events={};
+ globalThis.document={getElementById(id){if(!elements.has(id))elements.set(id,new Element(id));return elements.get(id);},createElement:t=>new Element(t),createElementNS:(_,t)=>new Element(t),querySelector:s=>s==='.palette'?palette:inspector};
+ globalThis.window={addEventListener(k,fn){events[k]=fn;}};
+ const $=document.getElementById;let applied;const editor=createGraphEditor({onApply(_,src){applied=src;},onOpen(){},onError(msg){throw Error(msg);}});
+ const p={id:'qol-order',...fresh('order')};editor.reset(p,p.files[p.entry]);
+ const node=id=>descendants($('graph-canvas')).find(x=>x.attrs['data-node']===id);
+ const key=(k,opts={})=>events.keydown({key:k,ctrlKey:true,preventDefault(){},...opts});
+ node('allocation').listeners.click({});node('total').listeners.click({shiftKey:true});
+ key('c');key('v',{shiftKey:true});editor.apply();
+ assert.match(applied,/allocation_2 = allocation.pep\(requested, available\)/);
+ assert.match(applied,/multiply = multiply.capability\(allocation_2, unit_price\)/);
+ key('z');assert.equal(node('allocation_2'),undefined);assert.equal(editor.pending(),true);
+ key('y');assert.ok(node('allocation_2'));assert.equal(editor.pending(),false);
+ key('Delete',{ctrlKey:false});assert.equal(node('allocation_2'),undefined);assert.ok(node('allocation'));
+ key('z');assert.ok(node('allocation_2'));
+ editor.reset(p,p.files[p.entry]);node('allocation').listeners.click({});node('total').listeners.click({shiftKey:true});key('c');key('v');
+ assert.throws(()=>editor.apply(),/connect an input/);key('z');assert.equal(editor.pending(),false);
+ key('d');editor.apply();assert.match(applied,/multiply = multiply.capability\(allocation_2, unit_price\)/);
+});
