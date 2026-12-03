@@ -53,7 +53,7 @@ function renderInfrastructure(){
  if([...select.options].some(o=>o.value===prev))select.value=prev;
 }
 let infraLoading=false;
-async function refreshInfrastructure(){if(workspace?.demo||!workspace||infraLoading)return;infraLoading=true;try{workspace.infrastructure=await api('/api/infrastructure');renderInfrastructure();renderPlacement();}catch(e){notice(e.message,true);}finally{infraLoading=false;}}
+async function refreshInfrastructure(){if(workspace?.demo||!workspace||infraLoading)return;infraLoading=true;try{const next=await api('/api/infrastructure');if(JSON.stringify(next)!==JSON.stringify(workspace.infrastructure)){workspace.infrastructure=next;renderInfrastructure();renderPlacement();}}catch(e){notice(e.message,true);}finally{infraLoading=false;}}
 async function infraAction(url,data){try{await api(url,'POST',data);await refreshInfrastructure();notice('Infrastructure request accepted.');}catch(e){notice(e.message,true);}}
 $('provider-form').onsubmit=async e=>{e.preventDefault();const key=$('provider-key').value;$('provider-key').value='';await infraAction('/api/infrastructure/connect',{key});};
 $('provision-form').onsubmit=e=>{e.preventDefault();if(!confirm('Deploy a billable BoxLite server?'))return;infraAction('/api/infrastructure/servers',{type:$('server-type').value,cpus:Number($('server-cpus').value),memory:Number($('server-memory').value)});};

@@ -3,6 +3,13 @@
 set -euo pipefail
 name=${1:-sc3o-preview}
 mode=${2:---private}
+password_source=${SC3O_BOOTSTRAP_PASSWORD_FILE:-}
+password_mode=generated
+if [[ -n "$password_source" ]]; then
+  [[ "$mode" == --public && -f "$password_source" ]] || { echo "Bootstrap password file requires --public" >&2; exit 1; }
+  [[ $(cat "$password_source") =~ ^[a-f0-9]{64}$ ]] || { echo "Bootstrap password must be 64 lowercase hex characters" >&2; exit 1; }
+  password_mode=provided
+fi
 [[ "$mode" == --private || "$mode" == --public || "$mode" == --demo ]] || { echo 'Usage: bash deploy/boxlite.sh NAME [--private|--public|--demo]' >&2; exit 1; }
 [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$ ]] || { echo 'Invalid box name' >&2; exit 1; }
 command -v boxlite >/dev/null || { echo 'Install/authenticate the BoxLite CLI first' >&2; exit 1; }
@@ -44,14 +51,19 @@ if [[ "$2" == --public || "$2" == --demo ]]; then
   export SC3O_BIND=0.0.0.0 SC3O_PRIVATE_DEPLOY=1 SC3O_PUBLIC_MODE=1
   export SC3O_PUBLIC_ORIGIN_FILE="$base/public-origin" SC3O_OPERATOR_PASSWORD_FILE="$base/operator-password"
   if [[ "$2" == --demo ]]; then export SC3O_DEMO_MODE=1; else
-  if [[ ! -f "$SC3O_OPERATOR_PASSWORD_FILE" ]]; then
+  if [[ "$3" == provided ]]; then
+    for ((i=0;i<120;i++)); do [[ -s /home/node/sc3o-operator-bootstrap ]] && break; sleep 1; done
+    [[ -s /home/node/sc3o-operator-bootstrap ]]
+    install -m 0600 /home/node/sc3o-operator-bootstrap "$SC3O_OPERATOR_PASSWORD_FILE"
+    rm -f /home/node/sc3o-operator-bootstrap
+  elif [[ ! -f "$SC3O_OPERATOR_PASSWORD_FILE" ]]; then
     node -e "process.stdout.write(require(\"node:crypto\").randomBytes(32).toString(\"hex\"))" > "$SC3O_OPERATOR_PASSWORD_FILE"
   fi
   chmod 600 "$SC3O_OPERATOR_PASSWORD_FILE"
   fi
 fi
 exec node server.mjs
-' _ "$revision" "$mode"
+' _ "$revision" "$mode" "$password_mode"
 # From here onward the newly provisioned box belongs to this invocation.
 cleanup(){ status=$?; if ((status!=0)); then
   echo "Deployment failed; withdrawing this box's endpoint and stopping it." >&2
@@ -62,6 +74,14 @@ cleanup(){ status=$?; if ((status!=0)); then
   timeout 30 boxlite stop "$name" >/dev/null 2>&1 || true
 fi; }
 trap cleanup EXIT
+if [[ "$password_mode" == provided ]]; then
+  copied=0
+  for ((i=0;i<15;i++)); do
+    if timeout 15 boxlite cp "$password_source" "$name:/home/node/sc3o-operator-bootstrap" >/dev/null 2>&1; then copied=1; break; fi
+    sleep 2
+  done
+  [[ "$copied" == 1 ]] || { echo "Could not install operator credential" >&2; exit 1; }
+fi
 echo 'Waiting for runtime and startup tests...'
 ready=0
 for ((i=0;i<60;i++)); do
@@ -101,9 +121,13 @@ done
 printf '\nREADY: %s\n' "$url"
 if [[ "$mode" == --public ]]; then
   echo 'Username: operator'
-  printf 'Password: '
-  timeout 15 boxlite exec "$name" -- cat /home/node/sc3o-deployment/operator-password
-  printf '\n'
+  if [[ "$password_mode" == generated ]]; then
+    printf 'Password: '
+    timeout 15 boxlite exec "$name" -- cat /home/node/sc3o-deployment/operator-password
+    printf '\n'
+  else
+    echo 'Password: your configured SC3O_OPERATOR_PASSWORD secret (not printed)'
+  fi
 else
   echo 'No login. Browser-local edits, fixed order native execution, recorded simulated transfer.'
 fi

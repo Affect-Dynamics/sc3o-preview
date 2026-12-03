@@ -5,15 +5,16 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Deploy a fresh public demo or shut down a previous meeting box
+        description: Deploy an authenticated Primary, a public demo, or stop a previous box
         type: choice
         options:
           - deploy
+          - primary
           - stop
         default: deploy
         required: true
       box:
-        description: Exact meeting box name (required only for stop)
+        description: Exact meeting or Primary box name (retire additional servers first)
         type: string
         required: false
 
@@ -62,6 +63,7 @@ jobs:
         env:
           BOXLITE_API_KEY: ${{ secrets.BOXLITE_API_KEY }}
           BOXLITE_REST_URL: https://api.boxlite.ai
+          SC3O_OPERATOR_PASSWORD: ${{ secrets.SC3O_OPERATOR_PASSWORD }}
           OPERATION: ${{ inputs.operation }}
           STOP_BOX: ${{ inputs.box }}
         run: |
@@ -71,20 +73,38 @@ jobs:
             exit 1
           fi
           # Do not run locally or reuse any unrelated stored identity.
-          boxlite list >/dev/null
+          boxlite ps >/dev/null
           if [[ "$OPERATION" == stop ]]; then
-            [[ "$STOP_BOX" =~ ^sc3o-meeting-[0-9]+-[0-9]+$ ]] || { echo "::error::Enter the exact meeting box name from a deployment summary."; exit 1; }
+            [[ "$STOP_BOX" =~ ^sc3o-(meeting|primary)-[0-9]+-[0-9]+$ ]] || { echo "::error::Enter the exact meeting box name from a deployment summary."; exit 1; }
             boxlite network tunnel "$STOP_BOX" 8788 --revoke || echo "::warning::Tunnel revocation failed; continuing to stop the box."
             boxlite stop "$STOP_BOX"
             printf '## Meeting box stopped\n\nBox: %s\n' "$STOP_BOX" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          [[ "$OPERATION" == deploy ]]
-          box="sc3o-meeting-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          printf '## sc3o meeting deployment\n\nBox: %s\n\n' "$box" >> "$GITHUB_STEP_SUMMARY"
-          # Only anonymous demo mode is offered here. No operator password goes to public logs.
+          mode=--demo
+          kind=meeting
+          if [[ "$OPERATION" == primary ]]; then
+            [[ "$SC3O_OPERATOR_PASSWORD" =~ ^[a-f0-9]{64}$ ]] || { echo "::error::Set SC3O_OPERATOR_PASSWORD to a random 64-character lowercase hex string."; exit 1; }
+            umask 077
+            export SC3O_BOOTSTRAP_PASSWORD_FILE="$RUNNER_TEMP/sc3o-operator-password"
+            printf '%s' "$SC3O_OPERATOR_PASSWORD" > "$SC3O_BOOTSTRAP_PASSWORD_FILE"
+            trap 'rm -f "$SC3O_BOOTSTRAP_PASSWORD_FILE"' EXIT
+            mode=--public
+            kind=primary
+          else
+            [[ "$OPERATION" == deploy ]]
+          fi
+          unset SC3O_OPERATOR_PASSWORD
+          box="sc3o-$kind-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          printf '## sc3o %s deployment\n\nBox: %s\n\n' "$kind" "$box" >> "$GITHUB_STEP_SUMMARY"
           log="$RUNNER_TEMP/sc3o-deploy.log"
-          bash deploy/boxlite.sh "$box" --demo | tee "$log"
+          bash deploy/boxlite.sh "$box" "$mode" | tee "$log"
           url=$(sed -n 's/^READY: //p' "$log" | tail -n 1)
           [[ "$url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || { echo "::error::No verified public origin returned."; exit 1; }
-          printf '**[Open sc3o](%s)**\n\nNo installation or login required. The order example runs against the fixed native PEP; the transfer is simulated.\n\nTo close this demo, run this workflow again with operation **stop** and the exact box name above. BoxLite usage may be billed until stopped.\n' "$url" >> "$GITHUB_STEP_SUMMARY"
+          printf '**[Open sc3o](%s)**\n\n' "$url" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$OPERATION" == primary ]]; then
+            printf 'Login: operator. Password: your configured SC3O_OPERATOR_PASSWORD secret. In Environments, connect the BoxLite Cloud API key and deploy typed servers. Retire additional servers before stopping P001.\n\n' >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf 'No installation or login required. Fixed native order execution and simulated transfer.\n\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          printf 'To stop this box, run the workflow with **stop** and the exact box name above. BoxLite usage may be billed until stopped.\n' >> "$GITHUB_STEP_SUMMARY"
