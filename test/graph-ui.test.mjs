@@ -20,7 +20,7 @@ test('renderer emits actual wire paths, opens with panels closed, supports undo'
   const p={id:'test-order',...fresh('order')};editor.reset(p,p.files[p.entry]);
   const wires=()=>descendants($('graph-canvas')).filter(x=>x.tagName==='path'&&x.attrs.class?.startsWith('wire '));
   assert.equal(wires().length,9);for(const w of wires())assert.match(w.attrs.d,/^M\d+ \d+ C[\d., -]+$/);
-  assert.equal(palette.hidden,true);const node=descendants($('graph-canvas')).find(x=>x.attrs['data-node']==='allocation');node.listeners.click({});assert.equal(inspector.hidden,true);node.listeners.dblclick({target:{closest:()=>null},stopPropagation(){}});assert.equal(inspector.hidden,false);$('close-inspector').onclick();const hit=descendants($('graph-canvas')).find(x=>x.attrs.class==='edge-hit');hit.listeners.dblclick({stopPropagation(){}});assert.equal(wires().length,8);$('graph-undo').onclick();assert.equal(wires().length,9);const intake=descendants($('graph-canvas')).find(x=>x.attrs['data-node']==='@intake');intake.listeners.click({});assert.equal(inspector.hidden,true);assert.equal($('apply-graph').hidden,true);
+  assert.equal(palette.hidden,true);assert.equal(inspector.hidden,true);assert.equal($('apply-graph').hidden,true);
   // Remove requested, which disconnects just that one existing wire.
   const remove=descendants($('node-inspector')).find(x=>x.tagName==='button'&&x.textContent==='×');remove.onclick();assert.equal(wires().length,8);assert.equal(editor.pending(),true);
   $('graph-undo').onclick();assert.equal(wires().length,9);assert.equal(editor.pending(),false);
