@@ -1,13 +1,34 @@
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash,timingSafeEqual} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {fresh} from './templates.mjs';
 import {executeProject,validateProject,connectionStatus,loadRuntime} from './core.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url));
 const port=Number(process.env.SC3O_PORT||8788), origin=`http://127.0.0.1:${port}`;
 const bind=process.env.SC3O_BIND||'127.0.0.1';
+const publicMode=process.env.SC3O_PUBLIC_MODE==='1';
+let operatorDigest=null;
+const digest=value=>createHash('sha256').update(value).digest();
+if(publicMode){
+ if(bind!=='0.0.0.0'||process.env.SC3O_PRIVATE_DEPLOY!=='1'||process.env.SC3O_REQUIRE_RUNTIME!=='1'||process.env.SC3O_LIVE_ENABLED!=='0')throw Error('Public mode requires deployment guards and disabled live adapters');
+ if(!process.env.SC3O_PUBLIC_ORIGIN_FILE||!process.env.SC3O_OPERATOR_PASSWORD_FILE)throw Error('Public mode requires origin and password files');
+ const password=(await fs.readFile(process.env.SC3O_OPERATOR_PASSWORD_FILE,'utf8')).trim();
+ if(!/^[a-f0-9]{64}$/.test(password))throw Error('Operator password must be a generated 256-bit hex token');
+ operatorDigest=digest('operator:'+password);
+}
+async function publicOrigin(){
+ try{const raw=(await fs.readFile(process.env.SC3O_PUBLIC_ORIGIN_FILE,'utf8')).trim();const u=new URL(raw);
+ if(u.protocol!=='https:'||u.username||u.password||u.pathname!=='/'||u.search||u.hash)return null;
+ return u;
+ }catch{return null;}
+}
+function authorized(req){
+ const header=req.headers.authorization||'';
+ if(!/^Basic [A-Za-z0-9+/=]{1,256}$/i.test(header))return false;
+ return timingSafeEqual(digest(Buffer.from(header.slice(6),'base64')),operatorDigest);
+}
 if(!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid SC3O_PORT');
 if(bind!=='127.0.0.1'&&(bind!=='0.0.0.0'||process.env.SC3O_PRIVATE_DEPLOY!=='1'||process.env.SC3O_REQUIRE_RUNTIME!=='1'||process.env.SC3O_LIVE_ENABLED!=='0'))throw Error('Non-loopback bind is restricted to private deployment mode with a required runtime and live adapters disabled');
 if(process.env.SC3O_REQUIRE_RUNTIME==='1')await loadRuntime();
@@ -21,9 +42,22 @@ function json(res,status,value){res.writeHead(status,{'Content-Type':'applicatio
 async function body(req){if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Error('JSON required');let size=0,chunks=[];for await(const chunk of req){size+=chunk.length;if(size>512*1024)throw Error('Request too large');chunks.push(chunk);}return JSON.parse(Buffer.concat(chunks).toString());}
 const server=http.createServer(async(req,res)=>{try{
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");res.setHeader('Referrer-Policy','no-referrer');
- if(req.headers.host!==`127.0.0.1:${port}`)return json(res,403,{error:'Use the exact loopback URL '+origin});
- const url=new URL(req.url,origin),method=req.method;
- if(method!=='GET'&&req.headers.origin!==origin)return json(res,403,{error:'Origin rejected'});
+ const method=req.method;
+ let requestOrigin=origin;
+ if(publicMode){
+  // Health discloses no workspace or credentials and allows the launcher to probe guest loopback.
+  if(method==='GET'&&req.url==='/healthz'){let runtime=false;try{await loadRuntime();runtime=true;}catch{}return json(res,runtime?200:503,{ok:runtime,runtime,liveEnabled:false});}
+  const external=await publicOrigin();
+  if(!external)return json(res,503,{error:'Public origin not configured'});
+  if(req.headers.host!==external.host)return json(res,403,{error:'Public Host rejected'});
+  requestOrigin=external.origin;
+  if(method!=='GET'&&req.headers.origin!==requestOrigin)return json(res,403,{error:'Origin rejected'});
+  if(!authorized(req)){res.setHeader('WWW-Authenticate','Basic realm="sc3o operator", charset="UTF-8"');return json(res,401,{error:'Operator login required'});}
+ }else{
+  if(req.headers.host!==`127.0.0.1:${port}`)return json(res,403,{error:'Use the exact loopback URL '+origin});
+  if(method!=='GET'&&req.headers.origin!==origin)return json(res,403,{error:'Origin rejected'});
+ }
+ const url=new URL(req.url,requestOrigin);
  if(method==='GET'&&Object.hasOwn(assets,url.pathname)){const [file,type]=assets[url.pathname];res.writeHead(200,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store'});return res.end(await fs.readFile(path.join(root,'public',file)));}
  if(method==='GET'&&url.pathname==='/healthz'){let runtime=false;try{await loadRuntime();runtime=true;}catch{}return json(res,runtime?200:503,{ok:runtime,runtime,liveEnabled:process.env.SC3O_LIVE_ENABLED!=='0'});}
  if(method==='GET'&&url.pathname==='/api/workspace')return json(res,200,{...state,connections:connectionStatus()});
@@ -34,4 +68,4 @@ const server=http.createServer(async(req,res)=>{try{
  }
  return json(res,404,{error:'Not found'});
 }catch(e){return json(res,400,{error:e.message});}});
-server.listen(port,bind,()=>console.log('sc3o private developer workspace: '+origin+' (bind '+bind+')'));
+server.listen(port,bind,()=>console.log('sc3o '+(publicMode?'authenticated public':'private')+' developer workspace: '+origin+' (bind '+bind+')'));

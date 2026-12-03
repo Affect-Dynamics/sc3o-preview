@@ -37,3 +37,22 @@ Workspace data is at `/home/node/sc3o-deployment/workspace/workspace.json` on th
 ## Boundary
 
 This is an isolated developer preview, not a tenant security boundary or production deployment. It accepts trusted native definitions and executes synchronously. Do not grant access to untrusted users. Public hosting requires authentication, per-tenant process/storage isolation, restricted native resolution, secret storage, execution limits, asynchronous scheduling, cancellation and operational audit controls. Docker and BoxLite resource limits are initial sizing choices, not benchmark results.
+
+## Public HTTPS endpoint (trusted operators only)
+
+Public mode is opt-in and uses a separate fresh box. It serves the existing app behind the BoxLite HTTPS proxy with HTTP Basic operator authentication. It is not an anonymous demo or a multi-user SaaS. Every workspace/API/asset request requires login; live effects are disabled. Only health is anonymous. The origin must be explicitly configured before any workspace access. Do not enable arbitrary inbound ports or plain HTTP access.
+
+```sh
+bash deploy/boxlite.sh sc3o-public --public
+# After the guest health check returns ok:true:
+boxlite network tunnel sc3o-public 8788
+```
+
+Copy the returned HTTPS origin (no path/query) and set it in the box. Replace the example URL with the real returned URL:
+
+```sh
+boxlite exec sc3o-public -- bash -c 'umask 077; printf "%s\\n" "$1" > /home/node/sc3o-deployment/public-origin' _ 'https://YOUR-RETURNED-HOST'
+boxlite exec sc3o-public -- cat /home/node/sc3o-deployment/operator-password
+```
+
+Open the returned HTTPS URL. Browser username: `operator`. Password: the generated token printed by the second command. Treat it as a credential. Never commit, share publicly, or include it in the URL. The app requires the proxy to preserve the configured public Host header and forwards no trust to X-Forwarded-Host. Test the actual HTTPS endpoint before sharing. Revoke access with `boxlite network tunnel sc3o-public 8788 --revoke`. This box starts with a fresh workspace; your original private box is not changed.
