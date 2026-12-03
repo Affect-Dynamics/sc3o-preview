@@ -1,0 +1,90 @@
+name: Deploy sc3o
+run-name: sc3o • ${{ inputs.operation }} • ${{ github.run_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Deploy a fresh public demo or shut down a previous meeting box
+        type: choice
+        options:
+          - deploy
+          - stop
+        default: deploy
+        required: true
+      box:
+        description: Exact meeting box name (required only for stop)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sc3o-meeting-deployment
+  cancel-in-progress: false
+
+jobs:
+  meeting:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout trusted main revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: Install pinned BoxLite CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/boxlite-cli.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --max-time 180 \
+            https://github.com/boxlite-ai/boxlite/releases/download/v0.16.1/boxlite-cli-v0.16.1-x86_64-unknown-linux-gnu.tar.gz \
+            -o "$archive"
+          printf '%s  %s\n' cb0d1bd2df80cff5e15c32ae9b36d965e06c0756b156ca858a72bc25bac8d89c "$archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/boxlite-cli"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/boxlite-cli"
+          binary=$(find "$RUNNER_TEMP/boxlite-cli" -type f -name boxlite -print -quit)
+          test -n "$binary"
+          chmod +x "$binary"
+          "$binary" --version
+          dirname "$binary" >> "$GITHUB_PATH"
+
+      - name: Deploy or stop meeting box
+        shell: bash
+        env:
+          BOXLITE_API_KEY: ${{ secrets.BOXLITE_API_KEY }}
+          BOXLITE_REST_URL: https://api.boxlite.ai
+          OPERATION: ${{ inputs.operation }}
+          STOP_BOX: ${{ inputs.box }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$BOXLITE_API_KEY" ]]; then
+            echo "::error::Create the BOXLITE_API_KEY repository Actions secret first."
+            exit 1
+          fi
+          # Do not run locally or reuse any unrelated stored identity.
+          boxlite list >/dev/null
+          if [[ "$OPERATION" == stop ]]; then
+            [[ "$STOP_BOX" =~ ^sc3o-meeting-[0-9]+-[0-9]+$ ]] || { echo "::error::Enter the exact meeting box name from a deployment summary."; exit 1; }
+            boxlite network tunnel "$STOP_BOX" 8788 --revoke || echo "::warning::Tunnel revocation failed; continuing to stop the box."
+            boxlite stop "$STOP_BOX"
+            printf '## Meeting box stopped\n\nBox: %s\n' "$STOP_BOX" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          [[ "$OPERATION" == deploy ]]
+          box="sc3o-meeting-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          printf '## sc3o meeting deployment\n\nBox: %s\n\n' "$box" >> "$GITHUB_STEP_SUMMARY"
+          # Only anonymous demo mode is offered here. No operator password goes to public logs.
+          log="$RUNNER_TEMP/sc3o-deploy.log"
+          bash deploy/boxlite.sh "$box" --demo | tee "$log"
+          url=$(sed -n 's/^READY: //p' "$log" | tail -n 1)
+          [[ "$url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || { echo "::error::No verified public origin returned."; exit 1; }
+          printf '**[Open sc3o](%s)**\n\nNo installation or login required. The order example runs against the fixed native PEP; the transfer is simulated.\n\nTo close this demo, run this workflow again with operation **stop** and the exact box name above. BoxLite usage may be billed until stopped.\n' "$url" >> "$GITHUB_STEP_SUMMARY"
