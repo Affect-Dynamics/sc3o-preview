@@ -1,0 +1,39 @@
+# Private sc3o preview deployment
+
+The package contains sc3o and a compatible IC3O runtime pinned at `8e8d35c76ff1a6a32dff3fcb28d409ffa45b88e0`. The runtime install preserves its license, notice and authors. No local `.env`, host credentials, or workspace state are copied. The image tag uses Node 22 Bookworm (not pinned by digest). Do not expose this trusted single-operator preview publicly. Host and Origin checks are not authentication.
+
+## Docker (recommended)
+
+From a checkout of main, with current Docker Engine/Desktop and Compose installed:
+
+```sh
+git pull --ff-only origin main
+docker compose up -d --build
+docker compose ps
+docker compose exec -T sc3o node deploy/smoke.mjs
+```
+
+Visit http://127.0.0.1:8788. Stop any native sc3o instance using that port first. The build fetches the pinned public runtime and gates startup on all tests, including the actual native-runtime test. The running container uses a non-root user, read-only root filesystem, temporary scratch space, resource limits and a named workspace volume. The only published host port is loopback. Keep it that way; do not connect untrusted containers to the service network. Current Docker Engine is required for loopback publication isolation. No live Azure/BoxLite effect execution is permitted in this packaged preview. Native and simulated transfer executions are available.
+
+Use `docker compose logs -f sc3o` to inspect startup or `docker compose down` to stop. Do not use `down -v` unless you intend to delete the workspace. After stopping, use `docker compose run --rm --no-deps sc3o cat /data/workspace.json` to export a backup (or use the in-app portable project export); keep backups private. On a remote VM, use an authenticated SSH tunnel from the client: `ssh -N -L 127.0.0.1:8788:127.0.0.1:8788 user@server`. Keep the original browser URL, since sc3o checks Host and Origin.
+
+## BoxLite Cloud (private box)
+
+From WSL/Linux with an authenticated BoxLite CLI and a clean, published checkout of main:
+
+```sh
+bash deploy/boxlite.sh sc3o-preview
+boxlite exec sc3o-preview -- node -e "fetch('http://127.0.0.1:8788/healthz').then(async r=>{console.log(await r.text());if(!r.ok)process.exitCode=1})"
+```
+
+The launcher requests a new 0.5 CPU / 512 MiB box with Node 22, fetches the exact local committed sc3o revision and pinned runtime, and runs the tests before starting the service. It does not use or replace an existing box. Cloud usage may incur charges. The service binds only to guest loopback. Use the provider's authenticated SSH setup (`boxlite ssh sc3o-preview` on supported CLI versions), then add `-N -L 127.0.0.1:8788:127.0.0.1:8788` to the printed SSH command. Open http://127.0.0.1:8788. Do not enable a public preview URL or public inbound access. Provider CLI versions and SSH access policies vary; check the CLI help if SSH is unavailable.
+
+Workspace data is at `/home/node/sc3o-deployment/workspace/workspace.json` on the box's root filesystem. It persists only as long as the provider preserves that box/disk. Export projects or copy that file with `boxlite cp sc3o-preview:/home/node/sc3o-deployment/workspace/workspace.json ./workspace-backup.json` before stopping/deleting. Check auto-stop/auto-delete policy in the provider console. Stop the box when finished (`boxlite stop sc3o-preview`); do not remove it until data is backed up. This script has no live cloud credentials, and does not enable live transfer effects or public sharing.
+
+## Health and diagnostics
+
+`GET /healthz` returns 200 only when the IC3O runtime can be imported with the required interface; 503 otherwise. `npm run smoke` checks readiness and workspace availability without mutating any projects. It is not an end-to-end execution benchmark. The packaged builds run the real runtime integration tests before starting. The local native development server still accepts `IC3O_ROOT` via `.env`; on Windows use an absolute Windows directory and on Linux an absolute Linux directory. `IC3O_ROOT` is a directory, never a shell command.
+
+## Boundary
+
+This is an isolated developer preview, not a tenant security boundary or production deployment. It accepts trusted native definitions and executes synchronously. Do not grant access to untrusted users. Public hosting requires authentication, per-tenant process/storage isolation, restricted native resolution, secret storage, execution limits, asynchronous scheduling, cancellation and operational audit controls. Docker and BoxLite resource limits are initial sizing choices, not benchmark results.

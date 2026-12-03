@@ -1,0 +1,15 @@
+# Allowlist the exact files needed by the Docker build. Never copy credentials or workspace state.
+**
+!Dockerfile
+!package.json
+!core.mjs
+!server.mjs
+!templates.mjs
+!export.mjs
+!public/
+!public/**
+!test/
+!test/**
+!deploy/
+!deploy/install-runtime.sh
+!deploy/smoke.mjs

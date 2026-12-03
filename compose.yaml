@@ -1,0 +1,22 @@
+services:
+  sc3o:
+    build: .
+    image: sc3o-preview:0.6.0
+    ports:
+      - "127.0.0.1:8788:8788"
+    volumes:
+      - workspace:/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    restart: unless-stopped
+    cpus: 1.0
+    mem_limit: 512m
+    pids_limit: 128
+volumes:
+  workspace:

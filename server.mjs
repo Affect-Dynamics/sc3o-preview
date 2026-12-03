@@ -4,9 +4,13 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {fresh} from './templates.mjs';
-import {executeProject,validateProject,connectionStatus} from './core.mjs';
+import {executeProject,validateProject,connectionStatus,loadRuntime} from './core.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url));
 const port=Number(process.env.SC3O_PORT||8788), origin=`http://127.0.0.1:${port}`;
+const bind=process.env.SC3O_BIND||'127.0.0.1';
+if(!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid SC3O_PORT');
+if(bind!=='127.0.0.1'&&(bind!=='0.0.0.0'||process.env.SC3O_PRIVATE_DEPLOY!=='1'||process.env.SC3O_REQUIRE_RUNTIME!=='1'||process.env.SC3O_LIVE_ENABLED!=='0'))throw Error('Non-loopback bind is restricted to private deployment mode with a required runtime and live adapters disabled');
+if(process.env.SC3O_REQUIRE_RUNTIME==='1')await loadRuntime();
 const dir=path.resolve(process.env.SC3O_DATA||path.join(root,'.sc3o')), db=path.join(dir,'workspace.json');
 await fs.mkdir(dir,{recursive:true,mode:0o700});
 let state;try{state=JSON.parse(await fs.readFile(db,'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;state={projects:[{id:randomUUID(),...fresh('order')},{id:randomUUID(),...fresh('transfer')}],runs:[]};}
@@ -21,6 +25,7 @@ const server=http.createServer(async(req,res)=>{try{
  const url=new URL(req.url,origin),method=req.method;
  if(method!=='GET'&&req.headers.origin!==origin)return json(res,403,{error:'Origin rejected'});
  if(method==='GET'&&Object.hasOwn(assets,url.pathname)){const [file,type]=assets[url.pathname];res.writeHead(200,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store'});return res.end(await fs.readFile(path.join(root,'public',file)));}
+ if(method==='GET'&&url.pathname==='/healthz'){let runtime=false;try{await loadRuntime();runtime=true;}catch{}return json(res,runtime?200:503,{ok:runtime,runtime,liveEnabled:process.env.SC3O_LIVE_ENABLED!=='0'});}
  if(method==='GET'&&url.pathname==='/api/workspace')return json(res,200,{...state,connections:connectionStatus()});
  if(method==='POST'&&url.pathname==='/api/projects'){const {template}=await body(req);if(state.projects.length>=50)throw Error('Workspace project limit reached');const p={id:randomUUID(),...fresh(template)};state.projects.push(p);await save();return json(res,201,p);}
  const match=url.pathname.match(/^\/api\/projects\/([a-f0-9-]+)(?:\/(inspect|run))?$/);if(match){const [,id,action]=match;const i=state.projects.findIndex(p=>p.id===id);if(i<0)return json(res,404,{error:'Unknown project'});
@@ -29,4 +34,4 @@ const server=http.createServer(async(req,res)=>{try{
  }
  return json(res,404,{error:'Not found'});
 }catch(e){return json(res,400,{error:e.message});}});
-server.listen(port,'127.0.0.1',()=>console.log('sc3o local developer workspace: '+origin));
+server.listen(port,bind,()=>console.log('sc3o private developer workspace: '+origin+' (bind '+bind+')'));
