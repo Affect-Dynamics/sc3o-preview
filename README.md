@@ -6,6 +6,8 @@ sc3o is the proposed hosted workspace above the open-source IC3O framework. This
 
 ## Quick deploy
 
+For a no-login, disposable BoxLite meeting demo: `bash deploy/boxlite.sh sc3o-meeting --demo`. This automatically configures the HTTPS tunnel and prints a verified URL. The demo uses browser-local edits and recorded stock sample results, not anonymous native execution.
+
 `docker compose up -d --build` builds the pinned IC3O runtime, runs the tests (including native integration), and starts a persistent private workspace at http://127.0.0.1:8788. No separate IC3O checkout or .env is needed. See [deployment guide](deploy/README.md) for Docker, BoxLite, health checks, backup and shutdown. This is not an authenticated multi-user service.
 
 ## Run it

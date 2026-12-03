@@ -56,3 +56,12 @@ boxlite exec sc3o-public -- cat /home/node/sc3o-deployment/operator-password
 ```
 
 Open the returned HTTPS URL. Browser username: `operator`. Password: the generated token printed by the second command. Treat it as a credential. Never commit, share publicly, or include it in the URL. The app requires the proxy to preserve the configured public Host header and forwards no trust to X-Forwarded-Host. Test the actual HTTPS endpoint before sharing. Revoke access with `boxlite network tunnel sc3o-public 8788 --revoke`. This box starts with a fresh workspace; your original private box is not changed.
+
+## One-command meeting demo
+
+```sh
+git pull --ff-only origin main
+bash deploy/boxlite.sh sc3o-meeting --demo
+```
+
+Creates a new billable box, waits for startup tests and runtime readiness, enables inbound networking, creates the public port 8788 tunnel, configures the exact returned HTTPS origin, and checks the remote workspace endpoint before printing READY. If setup fails after provisioning, it attempts to revoke the tunnel, disable inbound and stop the new box. Node 22 and coreutils are needed on the launcher host. The old box is untouched. No login, no shared workspace, no secrets, no live effects. Each browser tab starts with stock sample projects; edits and history are held in that tab, and export downloads a project. Run/Validate replay the actual included example results recorded during startup only when the native files and inputs match an original sample. Anonymous HTTP requests cannot modify server state or submit native programs. Close the demo after the meeting: `boxlite network tunnel sc3o-meeting 8788 --revoke && boxlite stop sc3o-meeting`. Public operator mode (`--public`) now also automates the network and origin setup and verifies the login challenge.

@@ -8,15 +8,18 @@ import {executeProject,validateProject,connectionStatus,loadRuntime} from './cor
 const root=path.dirname(fileURLToPath(import.meta.url));
 const port=Number(process.env.SC3O_PORT||8788), origin=`http://127.0.0.1:${port}`;
 const bind=process.env.SC3O_BIND||'127.0.0.1';
-const publicMode=process.env.SC3O_PUBLIC_MODE==='1';
+const demoMode=process.env.SC3O_DEMO_MODE==='1';
+const publicMode=process.env.SC3O_PUBLIC_MODE==='1'||demoMode;
 let operatorDigest=null;
 const digest=value=>createHash('sha256').update(value).digest();
 if(publicMode){
  if(bind!=='0.0.0.0'||process.env.SC3O_PRIVATE_DEPLOY!=='1'||process.env.SC3O_REQUIRE_RUNTIME!=='1'||process.env.SC3O_LIVE_ENABLED!=='0')throw Error('Public mode requires deployment guards and disabled live adapters');
- if(!process.env.SC3O_PUBLIC_ORIGIN_FILE||!process.env.SC3O_OPERATOR_PASSWORD_FILE)throw Error('Public mode requires origin and password files');
+ if(!process.env.SC3O_PUBLIC_ORIGIN_FILE||(!demoMode&&!process.env.SC3O_OPERATOR_PASSWORD_FILE))throw Error('Public mode requires origin and operator credentials unless in isolated demo mode');
+ if(!demoMode){
  const password=(await fs.readFile(process.env.SC3O_OPERATOR_PASSWORD_FILE,'utf8')).trim();
  if(!/^[a-f0-9]{64}$/.test(password))throw Error('Operator password must be a generated 256-bit hex token');
  operatorDigest=digest('operator:'+password);
+ }
 }
 async function publicOrigin(){
  try{const raw=(await fs.readFile(process.env.SC3O_PUBLIC_ORIGIN_FILE,'utf8')).trim();const u=new URL(raw);
@@ -33,11 +36,24 @@ if(!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid SC3O_PORT');
 if(bind!=='127.0.0.1'&&(bind!=='0.0.0.0'||process.env.SC3O_PRIVATE_DEPLOY!=='1'||process.env.SC3O_REQUIRE_RUNTIME!=='1'||process.env.SC3O_LIVE_ENABLED!=='0'))throw Error('Non-loopback bind is restricted to private deployment mode with a required runtime and live adapters disabled');
 if(process.env.SC3O_REQUIRE_RUNTIME==='1')await loadRuntime();
 const dir=path.resolve(process.env.SC3O_DATA||path.join(root,'.sc3o')), db=path.join(dir,'workspace.json');
-await fs.mkdir(dir,{recursive:true,mode:0o700});
-let state;try{state=JSON.parse(await fs.readFile(db,'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;state={projects:[{id:randomUUID(),...fresh('order')},{id:randomUUID(),...fresh('transfer')}],runs:[]};}
-let busy=false;let writes=Promise.resolve();function save(){const contents=JSON.stringify(state,null,2);writes=writes.catch(()=>{}).then(async()=>{const tmp=db+'.'+randomUUID();await fs.writeFile(tmp,contents,{mode:0o600});await fs.rename(tmp,db);});return writes;}
-await save();
-const assets={'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/graph.mjs':['graph.mjs','text/javascript'],'/graph-ui.mjs':['graph-ui.mjs','text/javascript'],'/style.css':['style.css','text/css']};
+let state;let busy=false;let writes=Promise.resolve();
+function save(){if(demoMode)throw Error('Demo state is read-only');const contents=JSON.stringify(state,null,2);writes=writes.catch(()=>{}).then(async()=>{const tmp=db+'.'+randomUUID();await fs.writeFile(tmp,contents,{mode:0o600});await fs.rename(tmp,db);});return writes;}
+if(demoMode){
+ const projects=['order','transfer'].map(kind=>({id:randomUUID(),...fresh(kind)}));
+ const examples={};
+ for(const p of projects){
+  const inspect=await executeProject(p,{action:'inspect',live:false});
+  const run=await executeProject(p,{action:'run',live:false});
+  if(!inspect.ok||!run.ok)throw Error('Demo sample failed: '+p.name);
+  examples[p.id]={inspect,run};
+ }
+ state={demo:true,projects,runs:[],examples};
+}else{
+ await fs.mkdir(dir,{recursive:true,mode:0o700});
+ try{state=JSON.parse(await fs.readFile(db,'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;state={projects:[{id:randomUUID(),...fresh('order')},{id:randomUUID(),...fresh('transfer')}],runs:[]};}
+ await save();
+}
+const assets={'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/graph.mjs':['graph.mjs','text/javascript'],'/graph-ui.mjs':['graph-ui.mjs','text/javascript'],'/demo-api.mjs':['demo-api.mjs','text/javascript'],'/style.css':['style.css','text/css']};
 function json(res,status,value){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(value));}
 async function body(req){if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Error('JSON required');let size=0,chunks=[];for await(const chunk of req){size+=chunk.length;if(size>512*1024)throw Error('Request too large');chunks.push(chunk);}return JSON.parse(Buffer.concat(chunks).toString());}
 const server=http.createServer(async(req,res)=>{try{
@@ -52,7 +68,7 @@ const server=http.createServer(async(req,res)=>{try{
   if(req.headers.host!==external.host)return json(res,403,{error:'Public Host rejected'});
   requestOrigin=external.origin;
   if(method!=='GET'&&req.headers.origin!==requestOrigin)return json(res,403,{error:'Origin rejected'});
-  if(!authorized(req)){res.setHeader('WWW-Authenticate','Basic realm="sc3o operator", charset="UTF-8"');return json(res,401,{error:'Operator login required'});}
+  if(!demoMode&&!authorized(req)){res.setHeader('WWW-Authenticate','Basic realm="sc3o operator", charset="UTF-8"');return json(res,401,{error:'Operator login required'});}
  }else{
   if(req.headers.host!==`127.0.0.1:${port}`)return json(res,403,{error:'Use the exact loopback URL '+origin});
   if(method!=='GET'&&req.headers.origin!==origin)return json(res,403,{error:'Origin rejected'});
@@ -60,7 +76,8 @@ const server=http.createServer(async(req,res)=>{try{
  const url=new URL(req.url,requestOrigin);
  if(method==='GET'&&Object.hasOwn(assets,url.pathname)){const [file,type]=assets[url.pathname];res.writeHead(200,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store'});return res.end(await fs.readFile(path.join(root,'public',file)));}
  if(method==='GET'&&url.pathname==='/healthz'){let runtime=false;try{await loadRuntime();runtime=true;}catch{}return json(res,runtime?200:503,{ok:runtime,runtime,liveEnabled:process.env.SC3O_LIVE_ENABLED!=='0'});}
- if(method==='GET'&&url.pathname==='/api/workspace')return json(res,200,{...state,connections:connectionStatus()});
+ if(method==='GET'&&url.pathname==='/api/workspace')return json(res,200,{...state,connections:demoMode?{liveEnabled:false,azure:{configured:false,mode:'Demo only'},boxlite:{configured:false,box:null,context:'Demo only'},runtime:{configured:true}}:connectionStatus()});
+ if(demoMode)return json(res,405,{error:'Public demo is read-only on the server; edits stay in your browser'});
  if(method==='POST'&&url.pathname==='/api/projects'){const {template}=await body(req);if(state.projects.length>=50)throw Error('Workspace project limit reached');const p={id:randomUUID(),...fresh(template)};state.projects.push(p);await save();return json(res,201,p);}
  const match=url.pathname.match(/^\/api\/projects\/([a-f0-9-]+)(?:\/(inspect|run))?$/);if(match){const [,id,action]=match;const i=state.projects.findIndex(p=>p.id===id);if(i<0)return json(res,404,{error:'Unknown project'});
  if(method==='PUT'&&!action){const p=validateProject(await body(req));state.projects[i]={id,name:p.name,kind:p.kind,entry:p.entry,files:p.files,input:p.input};await save();return json(res,200,state.projects[i]);}
@@ -68,4 +85,4 @@ const server=http.createServer(async(req,res)=>{try{
  }
  return json(res,404,{error:'Not found'});
 }catch(e){return json(res,400,{error:e.message});}});
-server.listen(port,bind,()=>console.log('sc3o '+(publicMode?'authenticated public':'private')+' developer workspace: '+origin+' (bind '+bind+')'));
+server.listen(port,bind,()=>console.log('sc3o '+(demoMode?'anonymous demo':publicMode?'authenticated public':'private')+' developer workspace: '+origin+' (bind '+bind+')'));

@@ -40,3 +40,22 @@ test('public preview fails closed, protects workspace and requires exact HTTPS o
   assert.equal((await req(port,'/api/projects',{method:'POST',headers:{...headers,Origin:origin},body:'{"template":"blank"}'})).status,201);
  }finally{await stop(child);await fs.rm(dir,{recursive:true,force:true});}
 });
+
+test('anonymous demo serves fresh stock state and denies all server-side mutations',async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'sc3o-demo-test-'));
+ const runtime=path.join(dir,'runtime');await fs.mkdir(runtime);
+ await fs.writeFile(path.join(runtime,'runtime.mjs'),"export const load=file=>({steps:file.endsWith('transfer.pep')?[{effect:true,ref:'boxlite-delivery.capability',native:'deliver'}]:[]});export const inspect=()=>({});export const run=()=>({output:{}});");
+ const originFile=path.join(dir,'origin'),data=path.join(dir,'private-state'),port=await freePort(),host='demo.example.test',origin='https://'+host;
+ await fs.mkdir(data);await fs.writeFile(path.join(data,'workspace.json'),'private sentinel');await fs.writeFile(originFile,origin);
+ const env={...process.env,IC3O_ROOT:runtime,SC3O_DATA:data,SC3O_PORT:String(port),SC3O_BIND:'0.0.0.0',SC3O_PRIVATE_DEPLOY:'1',SC3O_REQUIRE_RUNTIME:'1',SC3O_LIVE_ENABLED:'0',SC3O_DEMO_MODE:'1',SC3O_PUBLIC_ORIGIN_FILE:originFile};
+ const child=spawn(process.execPath,['server.mjs'],{env,stdio:['ignore','ignore','pipe']});
+ try{
+  let ready=false;for(let i=0;i<100;i++){try{if((await req(port,'/healthz')).status===200){ready=true;break;}}catch{}await delay(30);}assert.ok(ready);
+  const w=await req(port,'/api/workspace',{headers:{Host:host}});assert.equal(w.status,200);assert.equal(w.body.demo,true);assert.equal(w.body.projects.length,2);
+  const headers={Host:host,Origin:origin,'Content-Type':'application/json'};
+  assert.equal((await req(port,'/api/projects',{method:'POST',headers,body:'{"template":"blank"}'})).status,405);
+  const id=w.body.projects[0].id;
+  assert.equal((await req(port,`/api/projects/${id}/run`,{method:'POST',headers,body:'{}'})).status,405);
+  assert.equal(await fs.readFile(path.join(data,'workspace.json'),'utf8'),'private sentinel');
+ }finally{await stop(child);await fs.rm(dir,{recursive:true,force:true});}
+});
