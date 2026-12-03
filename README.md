@@ -1,6 +1,6 @@
 # sc3o / developer workspace
 
-**0.3.0 · local preview · trusted single operator only**
+**0.4.0 · local preview · trusted single operator only**
 
 sc3o is the proposed hosted workspace above the open-source IC3O framework. This is the first local baseline, not a publicly deployable SaaS. It does not replace IC3O or introduce a second workflow DSL. The native files are the source of truth; the visual editor compiles typed data dependencies back into native PEP source, and validation/execution call the actual IC3O runtime from an existing checkout.
 
@@ -9,7 +9,7 @@ sc3o is the proposed hosted workspace above the open-source IC3O framework. This
 Requires Node.js 22.13+ (22.16 or newer recommended), and your existing IC3O checkout. Implemented against the documented runtime interface at commit `8e8d35c76ff1a6a32dff3fcb28d409ffa45b88e0`; the checkout is not included. No npm packages are required.
 
 ```bash
-cd sc3o-v03
+cd sc3o-preview
 cp .env.example .env
 # Edit IC3O_ROOT if your checkout lives elsewhere.
 npm start
@@ -25,7 +25,7 @@ Stop the old server. Extract this archive beside the old directory. Copy only yo
 
 ## Graph editor
 
-The canvas occupies the available workspace. Open the searchable capability picker with **+ Node**, select a node to show Properties, and open Source, Input / output or Trace only when needed. Click a dock tab again to close it. Escape closes the graph tools and cancels a pending wire. Open Order allocation for a working fan-out example, or create an Empty pipeline. Click a palette item to add a capability. Drag nodes to arrange them. Drag an output port to an input port, click the two ports in succession, or select bindings from the inspector. The v0.2 wire renderer passed a numeric control-point offset rather than a path command; v0.3 uses the actual cubic path and tests all nine default order wires. Reuse a producer for multiple consumers; join independent paths at a capability with multiple inputs. Add an Outtake by wiring a producer into the Add result port. To edit input fields, select Intake; to remove a result, select Outtake. Click Apply to compile the draft to native source, or Save / Validate / Run to compile automatically. Undo reverses unapplied graph edits; Discard restores the last applied source. Unwired inputs, type mismatches, cycles and effects as data producers are rejected. Node arrangement is stored in local browser storage; it is not execution order. The Fit and Auto layout controls help navigate the canvas.
+The canvas occupies the available workspace. Open the searchable capability picker with **+ Node**, select a node and use Properties or double-click it, and open Source, Input / output or Trace only when needed. Click a dock tab again to close it. Escape closes the graph tools and cancels a pending wire. Open Order allocation for a working fan-out example, or create an Empty pipeline. Click a palette item to add a capability. Drag nodes to arrange them. Drag an output port to an input port, click the two ports in succession, or select bindings from the inspector. The v0.2 wire renderer passed a numeric control-point offset rather than a path command; v0.3 uses the actual cubic path and tests all nine default order wires. Reuse a producer for multiple consumers; join independent paths at a capability with multiple inputs. Add an Outtake by wiring a producer into the Add result port. To edit input fields, select Intake; to remove a result, select Outtake. Click Apply to compile the draft to native source, or Save / Validate / Run to compile automatically. Undo reverses unapplied graph edits; Discard restores the last applied source. Unwired inputs, type mismatches, cycles and effects as data producers are rejected. Node arrangement is stored in local browser storage; it is not execution order. The Fit and Auto layout controls help navigate the canvas.
 
 The graph view supports built-in arithmetic/hash primitives and single-output local capabilities and nested PEPs. Select a PEP from the dropdown to edit its internal graph. Other native constructs or unresolved Mode references can still be edited in source; the graph reports unsupported signatures instead of silently dropping steps. Graph apply canonicalizes formatting and does not preserve source comments. Renaming a binding updates wire references and Outtake but does not rewrite arbitrary contract/context expressions: edit and validate those explicitly. New input fields also need matching invocation JSON. Save, Validate, Run and Export compile pending graph changes first; invalid graphs fail rather than silently saving incomplete bindings. The native runtime still determines actual execution semantics; fan-out and joins are dependency relationships, not concurrent execution or conditional branches. No separate scheduler or switch-node DSL is introduced. The Azure adapter is still a special host-side intake and a root deferred effect, not a general external-node engine.
 
@@ -68,3 +68,7 @@ Proposed next milestone: explicit conditional routing, tenant-private workspaces
 ## v0.3 verification
 
 The renderer regression test uses a minimal DOM implementation to inspect the actual SVG path attributes, not a screenshot. It also tests the default hidden tool panels, graph edit undo, filtering the palette and applying a graph. Full browser pointer interaction and live cloud execution require local verification.
+
+## v0.4 workspace
+
+The permanent project sidebar is gone. Use Projects in the header to switch pipelines; name, entry, node picker and execution controls share one toolbar. Select a node without opening its inspector, or double-click it / use Properties. Drag an overflowing canvas to pan; Ctrl/Command + wheel zooms around the pointer. Double-click a wire to disconnect it, or focus it and press Delete. Undo restores the dependency. The layout storage key is versioned to reset old saved positions. Native definitions and execution backend remain unchanged. Keep the server on loopback.
