@@ -15,3 +15,12 @@ test('demo edits are isolated and only original examples replay',async()=>{
  assert.equal((await b('/api/workspace')).runs.length,0);
  const blank=await b('/api/projects','POST',{template:'blank'});assert.match(blank.files[blank.entry],/\nIntake\n/);
 });
+
+test('fixed order supports a real bounded-input transport, but edited source never reaches it',async()=>{
+ const p={id:'abc123',...fresh('order')},seed={demo:true,projects:[p],runs:[],examples:{[p.id]:{inspect:{ok:true},run:{ok:true,mode:'native'}}}};
+ let calls=0;const api=createDemoAPI(seed,{runOrder:async input=>{calls++;assert.deepEqual(Object.keys(input).sort(),['available','requested','unit_price']);return {ok:true,mode:'demo native · fixed order',output:{allocation:Math.min(input.requested,input.available)}};}});
+ const q=structuredClone(p);q.input.requested=2;
+ await api('/api/projects/abc123','PUT',q);
+ const run=await api('/api/projects/abc123/run','POST',{live:false});assert.equal(run.output.allocation,2);assert.equal(run.mode,'demo native · fixed order');
+ q.files[q.entry]+='\n';await api('/api/projects/abc123','PUT',q);await assert.rejects(api('/api/projects/abc123/run','POST',{}),/fixed examples/);assert.equal(calls,1);
+});

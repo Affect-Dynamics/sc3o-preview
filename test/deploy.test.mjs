@@ -56,6 +56,9 @@ test('anonymous demo serves fresh stock state and denies all server-side mutatio
   assert.equal((await req(port,'/api/projects',{method:'POST',headers,body:'{"template":"blank"}'})).status,405);
   const id=w.body.projects[0].id;
   assert.equal((await req(port,`/api/projects/${id}/run`,{method:'POST',headers,body:'{}'})).status,405);
+  const order=await req(port,'/api/demo/order',{method:'POST',headers,body:'{"requested":2,"available":5,"unit_price":250}'});assert.equal(order.status,200);assert.equal(order.body.mode,'demo native · fixed order');
+  for(const payload of [{requested:2,available:5,unit_price:250,files:{}},{requested:1000001,available:5,unit_price:250},{requested:2.5,available:5,unit_price:250}])assert.equal((await req(port,'/api/demo/order',{method:'POST',headers,body:JSON.stringify(payload)})).status,400);
+  assert.equal((await req(port,'/api/demo/order',{method:'POST',headers:{...headers,Origin:'https://other.example'},body:'{"requested":2,"available":5,"unit_price":250}'})).status,403);
   assert.equal(await fs.readFile(path.join(data,'workspace.json'),'utf8'),'private sentinel');
  }finally{await stop(child);await fs.rm(dir,{recursive:true,force:true});}
 });

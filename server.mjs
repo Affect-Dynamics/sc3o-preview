@@ -37,6 +37,7 @@ if(bind!=='127.0.0.1'&&(bind!=='0.0.0.0'||process.env.SC3O_PRIVATE_DEPLOY!=='1'|
 if(process.env.SC3O_REQUIRE_RUNTIME==='1')await loadRuntime();
 const dir=path.resolve(process.env.SC3O_DATA||path.join(root,'.sc3o')), db=path.join(dir,'workspace.json');
 let state;let busy=false;let writes=Promise.resolve();
+let demoBusy=false,demoWindow=0,demoCount=0;
 function save(){if(demoMode)throw Error('Demo state is read-only');const contents=JSON.stringify(state,null,2);writes=writes.catch(()=>{}).then(async()=>{const tmp=db+'.'+randomUUID();await fs.writeFile(tmp,contents,{mode:0o600});await fs.rename(tmp,db);});return writes;}
 if(demoMode){
  const projects=['order','transfer'].map(kind=>({id:randomUUID(),...fresh(kind)}));
@@ -55,8 +56,8 @@ if(demoMode){
 }
 const assets={'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/graph.mjs':['graph.mjs','text/javascript'],'/graph-ui.mjs':['graph-ui.mjs','text/javascript'],'/demo-api.mjs':['demo-api.mjs','text/javascript'],'/style.css':['style.css','text/css']};
 function json(res,status,value){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(value));}
-async function body(req){if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Error('JSON required');let size=0,chunks=[];for await(const chunk of req){size+=chunk.length;if(size>512*1024)throw Error('Request too large');chunks.push(chunk);}return JSON.parse(Buffer.concat(chunks).toString());}
-const server=http.createServer(async(req,res)=>{try{
+async function body(req,limit=512*1024){if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Error('JSON required');let size=0,chunks=[];for await(const chunk of req){size+=chunk.length;if(size>limit)throw Error('Request too large');chunks.push(chunk);}return JSON.parse(Buffer.concat(chunks).toString());}
+const server=http.createServer(demoMode?{requestTimeout:15000,headersTimeout:10000,connectionsCheckingInterval:1000}:{},async(req,res)=>{try{
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");res.setHeader('Referrer-Policy','no-referrer');
  const method=req.method;
  let requestOrigin=origin;
@@ -77,7 +78,23 @@ const server=http.createServer(async(req,res)=>{try{
  if(method==='GET'&&Object.hasOwn(assets,url.pathname)){const [file,type]=assets[url.pathname];res.writeHead(200,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store'});return res.end(await fs.readFile(path.join(root,'public',file)));}
  if(method==='GET'&&url.pathname==='/healthz'){let runtime=false;try{await loadRuntime();runtime=true;}catch{}return json(res,runtime?200:503,{ok:runtime,runtime,liveEnabled:process.env.SC3O_LIVE_ENABLED!=='0'});}
  if(method==='GET'&&url.pathname==='/api/workspace')return json(res,200,{...state,connections:demoMode?{liveEnabled:false,azure:{configured:false,mode:'Demo only'},boxlite:{configured:false,box:null,context:'Demo only'},runtime:{configured:true}}:connectionStatus()});
- if(demoMode)return json(res,405,{error:'Public demo is read-only on the server; edits stay in your browser'});
+ if(demoMode&&method==='POST'&&url.pathname==='/api/demo/order'){
+  // Only three bounded numbers can enter this fixed, trusted PEP. Never accept files,
+  // graph definitions, credentials, paths, or adapter configuration from an anonymous caller.
+  const now=Date.now();if(now-demoWindow>=60000){demoWindow=now;demoCount=0;}
+  if(demoCount>=60){res.setHeader('Retry-After','60');return json(res,429,{error:'Demo execution quota reached; try again in a minute'});}
+  demoCount++;
+  const input=await body(req,2048),keys=['requested','available','unit_price'];
+  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==3||!keys.every(k=>Object.hasOwn(input,k)&&Number.isSafeInteger(input[k])&&Math.abs(input[k])<=1000000))return json(res,400,{error:'Use exactly requested, available and unit_price as integers between -1000000 and 1000000'});
+  if(demoBusy)return json(res,429,{error:'Demo execution busy; try again'});
+  demoBusy=true;
+  try{
+   const p=fresh('order');p.input=Object.fromEntries(keys.map(k=>[k,input[k]]));
+   const result=await executeProject(p,{action:'run',live:false});
+   return json(res,200,{...result,mode:'demo native · fixed order'});
+  }finally{demoBusy=false;}
+ }
+ if(demoMode)return json(res,405,{error:'Demo workspace is read-only on the server; edits stay in your browser'});
  if(method==='POST'&&url.pathname==='/api/projects'){const {template}=await body(req);if(state.projects.length>=50)throw Error('Workspace project limit reached');const p={id:randomUUID(),...fresh(template)};state.projects.push(p);await save();return json(res,201,p);}
  const match=url.pathname.match(/^\/api\/projects\/([a-f0-9-]+)(?:\/(inspect|run))?$/);if(match){const [,id,action]=match;const i=state.projects.findIndex(p=>p.id===id);if(i<0)return json(res,404,{error:'Unknown project'});
  if(method==='PUT'&&!action){const p=validateProject(await body(req));state.projects[i]={id,name:p.name,kind:p.kind,entry:p.entry,files:p.files,input:p.input};await save();return json(res,200,state.projects[i]);}

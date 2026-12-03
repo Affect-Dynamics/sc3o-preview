@@ -101,6 +101,6 @@ if [[ "$mode" == --public ]]; then
   timeout 15 boxlite exec "$name" -- cat /home/node/sc3o-deployment/operator-password
   printf '\n'
 else
-  echo 'No login. Browser-local edits, recorded sample runs, no anonymous server execution.'
+  echo 'No login. Browser-local edits, fixed order native execution, recorded simulated transfer.'
 fi
 printf 'Close when finished: boxlite network tunnel %s 8788 --revoke && boxlite stop %s\n' "$name" "$name"
