@@ -92,3 +92,7 @@ The neutral graphite palette and v0.4 canvas-first layout stay. Use the ? button
 ## Execution infrastructure
 
 P001 is the default execution environment. Additional servers have a function prefix and one deployment-wide increasing number (D002, G003, T004). Register new types in Environments. Connect BoxLite Cloud on an authenticated Primary, provision a private server, then choose its UID in the pipeline toolbar. The full native pipeline runs there through the remote CLI; native definitions are unchanged. Anonymous demo mode cannot provision infrastructure.
+
+## Collective inspection
+
+The Collective tab reuses sc3o's graph styling, wire geometry, pan/zoom and properties panel. Set SC3O_COLLECTIVE_URL and SC3O_COLLECTIVE_TOKEN on the private host. The same-origin read-only API forwards only get_changes to the fixed configured endpoint; no browser secrets or arbitrary proxy destination. Disabled in anonymous demo. Refresh manually; no polling. Dashed edges show referenced record to referencing record, not executable PEP bindings. Principal labels are credential attribution only. Synthetic data only.

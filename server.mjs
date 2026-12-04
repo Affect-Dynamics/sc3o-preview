@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {createCollective} from './collective.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID,createHash,timingSafeEqual} from 'node:crypto';
@@ -62,7 +63,8 @@ if(demoMode){
  provider=createBoxliteProvider({root});
  infrastructure=await openInfrastructure(path.join(dir,'infrastructure.json'),{provider});
 }
-const assets={'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/graph.mjs':['graph.mjs','text/javascript'],'/graph-ui.mjs':['graph-ui.mjs','text/javascript'],'/demo-api.mjs':['demo-api.mjs','text/javascript'],'/style.css':['style.css','text/css']};
+const collective=demoMode?null:createCollective();
+const assets={'/collective-ui.mjs':['collective-ui.mjs','text/javascript'],'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/graph.mjs':['graph.mjs','text/javascript'],'/graph-ui.mjs':['graph-ui.mjs','text/javascript'],'/demo-api.mjs':['demo-api.mjs','text/javascript'],'/style.css':['style.css','text/css']};
 function json(res,status,value){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(value));}
 async function body(req,limit=512*1024){if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Error('JSON required');let size=0,chunks=[];for await(const chunk of req){size+=chunk.length;if(size>limit)throw Error('Request too large');chunks.push(chunk);}return JSON.parse(Buffer.concat(chunks).toString());}
 const server=http.createServer(demoMode?{requestTimeout:15000,headersTimeout:10000,connectionsCheckingInterval:1000}:{},async(req,res)=>{try{
@@ -101,6 +103,11 @@ const server=http.createServer(demoMode?{requestTimeout:15000,headersTimeout:100
    const result=await executeProject(p,{action:'run',live:false});
    return json(res,200,{...result,mode:'demo native · fixed order'});
   }finally{demoBusy=false;}
+ }
+ if(method==='GET'&&url.pathname==='/api/collective/status')return json(res,200,{configured:!!collective,demo:demoMode});
+ if(method==='GET'&&url.pathname==='/api/collective/changes'){
+  if(!collective)return json(res,503,{error:'Collective connection not configured'});
+  try{return json(res,200,await collective.changes(Number(url.searchParams.get('after')||0)));}catch{return json(res,502,{error:'Collective unavailable or rejected request'});}
  }
  if(demoMode)return json(res,405,{error:'Demo workspace is read-only on the server; edits stay in your browser'});
  if(method==='GET'&&url.pathname==='/api/infrastructure')return json(res,200,infraView());
