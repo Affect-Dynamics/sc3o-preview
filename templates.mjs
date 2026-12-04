@@ -13,4 +13,5 @@ export const templates = {
  'contract/transfer.contract':`Transfer admission\n\nRequire\n    size >= 0\n    limit >= 0\n    size <= limit\n\nGuarantee\n    size <= limit\n`,
  'capability/boxlite-delivery.capability':`Deliver verified bytes\n\nIntake\n    digest: text\n    size: integer\n\nImplementation\n    native: deliver\n    effect: true\n\nOuttake\n    sent: boolean\n`}}
 };
+templates.multi={...structuredClone(templates.order),name:'Multi-source order',input:{requested:8},intakeSources:{inventory:{kind:'json',text:'{"available":5}'},pricing:{kind:'csv',text:'unit_price\\n250'}},intakeBindings:{available:{kind:'inline',source:'inventory',pointer:'/available',convert:'strict'},unit_price:{kind:'inline',source:'pricing',pointer:'/0/unit_price',convert:'number'}}};
 export function fresh(kind='order'){if(!Object.hasOwn(templates,kind))throw Error('Unknown template');return structuredClone(templates[kind]);}

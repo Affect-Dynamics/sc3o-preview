@@ -1,4 +1,4 @@
-import {sourceCatalog} from './intake-sources.mjs';
+import {sourceCatalog,previewSource} from './intake-sources.mjs';
 import http from 'node:http';
 import {createCollective} from './collective.mjs';
 import fs from 'node:fs/promises';
@@ -109,6 +109,10 @@ const server=http.createServer(demoMode?{requestTimeout:15000,headersTimeout:100
  if(method==='GET'&&url.pathname==='/api/collective/changes'){
   if(!collective)return json(res,503,{error:'Collective connection not configured'});
   try{return json(res,200,await collective.changes(Number(url.searchParams.get('after')||0)));}catch{return json(res,502,{error:'Collective unavailable or rejected request'});}
+ }
+ if(method==='GET'&&url.pathname==='/api/intake/preview'){
+ if(demoMode||publicMode)return json(res,403,{error:'Host preview disabled'});
+ try{return json(res,200,{data:await previewSource(url.searchParams.get('id'))});}catch{return json(res,400,{error:'Source unavailable or invalid response'});}
  }
  if(demoMode)return json(res,405,{error:'Demo workspace is read-only on the server; edits stay in your browser'});
  if(method==='GET'&&url.pathname==='/api/infrastructure')return json(res,200,infraView());
