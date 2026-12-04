@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {resolveTools} from '../public/toolbox.mjs';
+const native={ref:'multiply.capability',inputs:[{name:'a',type:'integer'},{name:'b',type:'integer'}],output:{type:'integer'}};
+test('toolbox distinguishes executable native operations and planned adapters',()=>{const groups=resolveTools({items:[native]});assert.equal(groups[0].operations[0].status,'insert');assert.equal(groups.find(g=>g.id==='s3').operations[0].status,'planned');assert.equal(groups.find(g=>g.id==='azure').operations[0].status,'template');});
+test('port search only returns compatible insertable operations',()=>{const groups=resolveTools({items:[native],fromPort:true,sourceType:'integer'});assert.equal(groups.length,1);assert.equal(groups[0].operations.length,1);assert.deepEqual(resolveTools({items:[native],fromPort:true,sourceType:'boolean'}),[]);});
+test('provider search includes operation matches',()=>assert.equal(resolveTools({query:'Azure'})[0].id,'azure'));

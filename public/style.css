@@ -57,3 +57,12 @@
 .focus-mode .project-side{display:none}.focus-mode .project-workspace{grid-template-columns:1fr}
 @media(max-width:850px){.project-workspace{grid-template-columns:minmax(0,1fr) 285px}}
 @media(max-width:650px){.project-workspace{display:flex;flex-direction:column;overflow:auto}.project-workspace .graph-shell{min-height:320px;flex:none;height:50vh}.project-side{overflow:visible;border-left:0;border-top:1px solid var(--line)}}
+
+/* Persistent docked toolbox; use canvas real estate instead of covering nodes. */
+#pipelines .graph-workspace:has(.palette:not([hidden])){display:grid;grid-template-columns:minmax(190px,245px) minmax(0,1fr)}
+#pipelines .palette{position:relative;inset:auto;width:auto;max-height:none;min-height:0;border:0;border-right:1px solid var(--line);box-shadow:none;overflow:auto}
+#pipelines .palette input{width:calc(100% - 16px)}
+#graph-palette .tool-category{font:10px var(--mono);color:var(--muted);padding:9px 2px 4px;border-bottom:1px solid var(--line)}
+.tool-provider{border-bottom:1px solid var(--line);padding:4px 0}.tool-provider summary{cursor:pointer;padding:6px 3px;font-weight:600;display:flex;justify-content:space-between;gap:5px}.tool-count{font:10px var(--mono);color:var(--muted)}
+.tool-operation{display:grid;gap:3px;padding:5px 3px 8px 9px}.tool-operation button{width:100%;text-align:left}.tool-state,.tool-signature,.tool-description{font:10px/1.4 var(--mono);color:var(--muted);overflow-wrap:anywhere}.tool-signature{color:var(--accent)}.tool-description{padding:2px 0}
+@media(max-width:800px){#pipelines .graph-workspace:has(.palette:not([hidden])){grid-template-columns: minmax(150px,195px) minmax(0,1fr)}}

@@ -96,3 +96,7 @@ P001 is the default execution environment. Additional servers have a function pr
 ## Collective inspection
 
 The Collective tab reuses sc3o's graph styling, wire geometry, pan/zoom and properties panel. Set SC3O_COLLECTIVE_URL and SC3O_COLLECTIVE_TOKEN on the private host. The same-origin read-only API forwards only get_changes to the fixed configured endpoint; no browser secrets or arbitrary proxy destination. Disabled in anonymous demo. Refresh manually; no polling. Dashed edges show referenced record to referencing record, not executable PEP bindings. Principal labels are credential attribution only. Synthetic data only.
+
+## Toolbox
+
+The existing capability palette is a docked searchable toolbox. Native operations insert typed nodes; Azure/BoxLite operations open the existing transfer template or infrastructure controls; MCP opens Collective inspection. Other adapters are explicitly marked not implemented. Port-specific searches return only compatible insertable operations. Provider declarations live in public/toolbox.mjs; the UI does not grant authority or claim live connectivity.
