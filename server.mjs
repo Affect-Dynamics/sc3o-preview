@@ -64,7 +64,7 @@ if(demoMode){
  infrastructure=await openInfrastructure(path.join(dir,'infrastructure.json'),{provider});
 }
 const collective=demoMode?null:createCollective();
-const assets={'/network-view.mjs':['network-view.mjs','text/javascript'],'/stories.mjs':['stories.mjs','text/javascript'],'/collective-ui.mjs':['collective-ui.mjs','text/javascript'],'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/graph.mjs':['graph.mjs','text/javascript'],'/graph-ui.mjs':['graph-ui.mjs','text/javascript'],'/demo-api.mjs':['demo-api.mjs','text/javascript'],'/style.css':['style.css','text/css']};
+const assets={'/network-context.mjs':['network-context.mjs','text/javascript'],'/network-view.mjs':['network-view.mjs','text/javascript'],'/stories.mjs':['stories.mjs','text/javascript'],'/collective-ui.mjs':['collective-ui.mjs','text/javascript'],'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/graph.mjs':['graph.mjs','text/javascript'],'/graph-ui.mjs':['graph-ui.mjs','text/javascript'],'/demo-api.mjs':['demo-api.mjs','text/javascript'],'/style.css':['style.css','text/css']};
 function json(res,status,value){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(value));}
 async function body(req,limit=512*1024){if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Error('JSON required');let size=0,chunks=[];for await(const chunk of req){size+=chunk.length;if(size>limit)throw Error('Request too large');chunks.push(chunk);}return JSON.parse(Buffer.concat(chunks).toString());}
 const server=http.createServer(demoMode?{requestTimeout:15000,headersTimeout:10000,connectionsCheckingInterval:1000}:{},async(req,res)=>{try{

@@ -1,4 +1,5 @@
-import {renderNetwork} from './network-view.mjs';
+import {createContextStack} from './network-context.mjs';
+import {renderNetwork,renderProperties,renderTrail,renderActions} from './network-view.mjs';
 const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
 const svg=(tag,a={},text)=>{const e=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(a))e.setAttribute(k,v);if(text!==undefined)e.textContent=text;return e;};
 const node=(id,x,y,title,sub,kind='capability')=>({id,x,y,title,sub,kind});
@@ -29,6 +30,7 @@ const stories=[
 ];
 export function createStories({runOrder,openOrder}){
  let selected=0,at=0,timer=null,result=null,request=0,loaded=false;
+ const context=createContextStack({id:'story',title:'Example'});let selectedNode=null;
  const select=$('story-select');stories.forEach((s,i)=>{const o=document.createElement('option');o.value=i;o.textContent=s.name;select.append(o);});
  const stop=()=>{clearInterval(timer);timer=null;$('story-play').textContent='Play ▶';};
  function render(){
@@ -36,13 +38,20 @@ export function createStories({runOrder,openOrder}){
   $('story-mode').textContent=s.mode;$('story-step').textContent='STEP '+(at+1)+' / '+s.steps.length;$('story-title').textContent=t.title;$('story-body').textContent=t.body;
   $('story-evidence').textContent=t.evidence==='runtime'?(result?result.error?('Runtime rejected: '+result.error+'\n'+JSON.stringify(result.trace||[],null,2)):('Native output\n'+JSON.stringify(result.output,null,2)+'\n'+(result.trace||[]).length+' trace events'): 'Waiting for actual runtime receipt…'):t.evidence;
   $('story-editor').hidden=!s.input;$('story-prev').disabled=at===0;$('story-next').disabled=at===s.steps.length-1;
-  renderNetwork(c,{width:900,height:520,markerId:'story-arrow',nodes:s.nodes.map(n=>({...n,width:190,height:76,subtitle:n.sub,value:t.values[n.id],state:(t.active.includes(n.id)?'hot':'dim')+(t.reject.includes(n.id)?' reject':'')})),edges:s.edges.map(([from,to],i)=>({from,to,className:'story-wire'+(t.edges.includes(i)?' hot':''),directed:false}))});
-  const progress=$('story-progress');progress.replaceChildren();s.steps.forEach((x,i)=>{const b=document.createElement('button');b.textContent=(i+1)+' · '+x.title;b.className=i===at?'active':'';b.onclick=()=>{stop();at=i;render();};progress.append(b);});
+  const nested=context.current().id==='allocation';
+  renderTrail($('story-trail'),context.trail(),i=>{context.jump(i);selectedNode=null;render();});
+  if(nested){
+   const nodes=[node('requested',85,105,'Requested','INTAKE','intake'),node('available',85,310,'Available','INTAKE','intake'),node('minimum',350,210,'Minimum','CAPABILITY'),node('allocation',640,210,'Allocation','OUTTAKE','outtake')];
+   renderNetwork(c,{width:900,height:520,markerId:'story-arrow',nodes:nodes.map(n=>({...n,subtitle:n.sub,width:190,height:76,value:({requested:String(s.input.requested),available:String(s.input.available),minimum:'min(a, b)',allocation:s.input.requested<0?'Not executed':String(Math.min(s.input.requested,s.input.available))})[n.id]})),edges:[{from:'requested',to:'minimum'},{from:'available',to:'minimum'},{from:'minimum',to:'allocation'}]});
+   $('story-title').textContent='Inside allocation';$('story-body').textContent='The nested PEP has its own Intake, capability and Outtake. Its requirements reject invalid quantities, and its guarantee constrains allocation to the minimum of the two inputs.';
+   $('story-evidence').textContent='Illustrative decomposition of the native allocation PEP. Return to the parent to continue playback.';
+  }else renderNetwork(c,{width:900,height:520,markerId:'story-arrow',nodes:s.nodes.map(n=>({...n,width:190,height:76,subtitle:n.sub,value:t.values[n.id],state:(t.active.includes(n.id)?'hot':'dim')+(t.reject.includes(n.id)?' reject':'')})),edges:s.edges.map(([from,to],i)=>({from,to,className:'story-wire'+(t.edges.includes(i)?' hot':''),directed:false})),onSelect:id=>{selectedNode=id;const n=s.nodes.find(n=>n.id===id);renderProperties($('story-selection'),{title:n.title,subtitle:n.sub,fields:t.values[id]?[{label:'CURRENT VALUE',value:t.values[id]}]:[],actions:id==='allocate'&&s.input?[{label:'Open nested network ↗',run:()=>{stop();context.enter({id:'allocation',title:'Allocation PEP'});render();}}]:[]});}});
+  const progress=$('story-progress');progress.replaceChildren();s.steps.forEach((x,i)=>{const b=document.createElement('button');b.textContent=(i+1)+' · '+x.title;b.className=i===at?'active':'';b.onclick=()=>{stop();context.reset();$('story-selection').replaceChildren();at=i;render();};progress.append(b);});
  }
- async function load(){stop();at=0;result=null;const id=++request,s=stories[selected];render();if(s.input){try{const r=await runOrder(s.input);if(id===request){result=r;render();}}catch(e){if(id===request){result={error:'Execution unavailable: '+e.message};render();}}}}
- function advance(){if(at<stories[selected].steps.length-1){at++;render();}else stop();}
- select.onchange=()=>{selected=Number(select.value);load();};$('story-restart').onclick=load;$('story-next').onclick=()=>{stop();advance();};$('story-prev').onclick=()=>{stop();at=Math.max(0,at-1);render();};
- $('story-play').onclick=()=>{if(timer){stop();return;}if(at===stories[selected].steps.length-1)at=0;render();$('story-play').textContent='Pause';timer=setInterval(advance,4200);};
+ async function load(){stop();context.reset();$('story-selection').replaceChildren();at=0;result=null;const id=++request,s=stories[selected];render();if(s.input){try{const r=await runOrder(s.input);if(id===request){result=r;render();}}catch(e){if(id===request){result={error:'Execution unavailable: '+e.message};render();}}}}
+ function advance(){context.reset();$('story-selection').replaceChildren();if(at<stories[selected].steps.length-1){at++;render();}else stop();}
+ select.onchange=()=>{selected=Number(select.value);load();};$('story-restart').onclick=load;$('story-next').onclick=()=>{stop();advance();};$('story-prev').onclick=()=>{stop();context.reset();$('story-selection').replaceChildren();at=Math.max(0,at-1);render();};
+ $('story-play').onclick=()=>{if(timer){stop();return;}context.reset();$('story-selection').replaceChildren();if(at===stories[selected].steps.length-1)at=0;render();$('story-play').textContent='Pause';timer=setInterval(advance,4200);};
  $('story-editor').onclick=()=>{stop();openOrder(stories[selected].input);};
  return {open(){if(!loaded){loaded=true;load();}else render();},leave:stop};
 }

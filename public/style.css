@@ -42,3 +42,5 @@
 @keyframes story-flow{to{stroke-dashoffset:-28}}
 @media(prefers-reduced-motion:reduce){.story-wire.hot{animation:none}.story-node{transition:none}}
 @media(max-width:760px){.story-workspace{grid-template-columns:1fr;grid-template-rows:minmax(220px,1fr) auto;overflow:auto}.story-explanation{border-left:0;border-top:1px solid var(--line);padding:12px}.story-progress button{flex:none}}
+
+.context-trail{display:flex;align-items:center;gap:3px;min-width:0;flex-wrap:wrap}.context-trail button{background:transparent;border-color:transparent;max-width:220px;overflow:hidden;text-overflow:ellipsis}.context-trail button:disabled{opacity:1;color:var(--accent)}#story-selection:not(:empty){border-top:1px solid var(--line);padding-top:12px;display:grid;gap:7px}#story-selection button{white-space:normal;text-align:left}

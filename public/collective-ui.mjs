@@ -1,17 +1,22 @@
-import {renderNetwork,renderProperties} from './network-view.mjs';
+import {createContextStack} from './network-context.mjs';
+import {createViewport,renderTrail,renderProperties} from './network-view.mjs';
 const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
 const html=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;};
 function svg(tag,attrs={},text){const e=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);if(text!==undefined)e.textContent=text;return e;}
 export function createCollectiveView({api}){
  const canvas=$('collective-canvas'),viewport=$('collective-viewport'),panel=$('collective-inspector');
  let records=[],cursor=0,selected=null,zoom=1,w=900,h=460,busy=false,opened=false,pan=null,drag=null,layoutKey='',positions=new Map(),suppressClick=false;
+ const contexts=createContextStack({id:'all',title:'Collective'});
+ const surface=createViewport({canvas,viewport,zoomLabel:$('collective-zoom'),onSelect:inspect,onMove(id,p){positions.set(id,p);render();}});
  const status=t=>$('collective-status').textContent=t;
- function resize(){canvas.setAttribute('width',Math.round(w*zoom));canvas.setAttribute('height',Math.round(h*zoom));$('collective-zoom').textContent=Math.round(zoom*100)+'%';}
- function fit(){zoom=Math.max(.2,Math.min(1.5,(viewport.clientWidth-30)/w,(viewport.clientHeight-30)/h));resize();}
+ function fit(){surface.fit();}
  function properties(show){panel.hidden=!show;$('collective-properties').setAttribute('aria-expanded',String(show));}
- function inspect(id){selected=id;properties(true);const r=records.find(r=>r.id===id);if(r){renderProperties($('collective-detail'),{title:r.subject,subtitle:r.id,fields:Object.entries({kind:r.kind,principal:r.principal,status:r.status,created:r.created,assertion:r.assertion,evidence:(r.evidence||[]).join('\n'),'raw record':JSON.stringify(r,null,2)}).map(([label,value])=>({label:label.toUpperCase(),value:String(value??'')})),actions:(r.related||[]).map(ref=>({label:records.find(x=>x.id===ref)?.subject||ref,run:()=>inspect(ref)}))});}else if(id.startsWith('principal:')){const n=id.slice(10);renderProperties($('collective-detail'),{title:n,fields:[{label:'IDENTITY',value:'Credential attribution, not verified model identity.'}],actions:records.filter(r=>r.principal===n).map(r=>({label:r.subject,run:()=>inspect(r.id)}))});}render();}
+ function inspect(id){selected=id;properties(true);const r=records.find(r=>r.id===id);if(r){renderProperties($('collective-detail'),{title:r.subject,subtitle:r.id,fields:Object.entries({kind:r.kind,principal:r.principal,status:r.status,created:r.created,assertion:r.assertion,evidence:(r.evidence||[]).join('\n'),'raw record':JSON.stringify(r,null,2)}).map(([label,value])=>({label:label.toUpperCase(),value:String(value??'')})),actions:[{label:'Explore related network ↗',run:()=>enter({id:'record:'+r.id,title:r.subject,record:r.id})},...(r.related||[]).map(ref=>({label:records.find(x=>x.id===ref)?.subject||ref,run:()=>inspect(ref)}))]});}else if(id.startsWith('principal:')){const n=id.slice(10);renderProperties($('collective-detail'),{title:n,fields:[{label:'IDENTITY',value:'Credential attribution, not verified model identity.'}],actions:[{label:'Explore contributions ↗',run:()=>enter({id:'principal:'+n,title:n,principal:n})},...records.filter(r=>r.principal===n).map(r=>({label:r.subject,run:()=>inspect(r.id)}))]});}render();}
+ function enter(context){contexts.enter(context);selected=null;properties(false);render();fit();}
  function render(){
-  const q=$('collective-search').value.trim().toLowerCase(),visible=records.filter(r=>!q||[r.id,r.subject,r.principal,r.kind].some(v=>String(v).toLowerCase().includes(q)));
+  const context=contexts.current();let scope=records;if(context.principal!==undefined)scope=records.filter(r=>r.principal===context.principal);if(context.record){const related=new Set([context.record]);for(const r of records){if(r.id===context.record)for(const id of r.related||[])related.add(id);if((r.related||[]).includes(context.record))related.add(r.id);}scope=records.filter(r=>related.has(r.id));}
+  renderTrail($('collective-trail'),contexts.trail(),i=>{contexts.jump(i);selected=null;properties(false);render();fit();});
+  const q=$('collective-search').value.trim().toLowerCase(),visible=scope.filter(r=>!q||[r.id,r.subject,r.principal,r.kind].some(v=>String(v).toLowerCase().includes(q)));
   const names=[...new Set(visible.map(r=>r.principal))],W=210,H=82;
   const ids=[...names.map(n=>'principal:'+n),...visible.map(r=>r.id)];
   const links=visible.flatMap(r=>[{a:'principal:'+r.principal,b:r.id,ref:false},...(r.related||[]).map(a=>({a,b:r.id,ref:true}))]).filter(e=>ids.includes(e.a)&&ids.includes(e.b));
@@ -38,14 +43,12 @@ export function createCollectiveView({api}){
    positions=new Map([...pos].map(([id,p])=>[id,{x:p.x-W/2-minX,y:p.y-H/2-minY}]));
   }
   const pos=positions;
-  w=Math.max(900,...[...pos.values()].map(p=>p.x+W+70));h=Math.max(460,...[...pos.values()].map(p=>p.y+H+70));canvas.replaceChildren();canvas.setAttribute('viewBox','0 0 '+w+' '+h);resize();
+  w=Math.max(900,...[...pos.values()].map(p=>p.x+W+70));h=Math.max(460,...[...pos.values()].map(p=>p.y+H+70));
   const nodes=[...names.map(n=>({id:'principal:'+n,title:n,subtitle:'PRINCIPAL',detail:'CONTRIBUTOR',kind:'intake'})),...visible.map(r=>({id:r.id,title:r.subject,subtitle:r.kind.toUpperCase(),detail:r.id.slice(0,8)+' / '+r.status,kind:r.kind==='capability'?'nested':'capability'}))].map(n=>({...n,...pos.get(n.id),width:W,height:H,selected:selected===n.id,attributes:{'data-collective-node':n.id}}));
-  renderNetwork(canvas,{nodes,edges:links.map(e=>({from:e.a,to:e.b,className:'wire'+(e.ref?' reference-wire':'')})),width:w,height:h,markerId:'collective-arrow',empty:records.length?'No matching records':'Configure host connection, then refresh.',onSelect:id=>{if(suppressClick){suppressClick=false;return;}inspect(id);}});
-  $('collective-count').textContent=visible.length+' / '+records.length+' records · '+names.length+' principals';
+  surface.render({nodes,edges:links.map(e=>({from:e.a,to:e.b,className:'wire'+(e.ref?' reference-wire':'')})),width:w,height:h,markerId:'collective-arrow',empty:records.length?'No matching records':'Configure host connection, then refresh.'});
+  $('collective-count').textContent=visible.length+' / '+scope.length+' records · '+names.length+' principals';
  }
  async function refresh(){if(busy)return;busy=true;try{status('Connecting…');const config=await api('/api/collective/status');if(!config.configured){status(config.demo?'Unavailable in public demo':'Configure SC3O_COLLECTIVE_URL and TOKEN on host');return;}for(let i=0;i<10;i++){const page=await api('/api/collective/changes?after='+cursor);const previous=cursor;for(const r of page.records)if(!records.some(x=>x.id===r.id))records.push(r);cursor=page.next;if(page.records.length<100||cursor===previous)break;}render();status('Connected · '+records.length+' loaded');}catch(e){status(e.message);}finally{busy=false;}}
- $('collective-refresh').onclick=refresh;$('collective-search').oninput=render;$('collective-properties').onclick=()=>properties(panel.hidden);$('collective-close').onclick=()=>properties(false);$('collective-fit').onclick=fit;$('collective-minus').onclick=()=>{zoom=Math.max(.2,zoom/1.2);resize();};$('collective-plus').onclick=()=>{zoom=Math.min(3,zoom*1.2);resize();};
- viewport.addEventListener('pointerdown',e=>{if(e.button!==0)return;suppressClick=false;const node=e.target.closest('[data-collective-node]');if(node){const id=node.dataset.collectiveNode,p=positions.get(id);drag={id,x:e.clientX,y:e.clientY,px:p.x,py:p.y,moved:false};return;}pan={x:e.clientX,y:e.clientY,left:viewport.scrollLeft,top:viewport.scrollTop};viewport.setPointerCapture(e.pointerId);});viewport.addEventListener('pointermove',e=>{if(drag){const dx=(e.clientX-drag.x)/zoom,dy=(e.clientY-drag.y)/zoom;if(Math.hypot(dx,dy)>4)drag.moved=true;if(drag.moved){positions.set(drag.id,{x:Math.max(10,drag.px+dx),y:Math.max(10,drag.py+dy)});render();}return;}if(pan){viewport.scrollLeft=pan.left+pan.x-e.clientX;viewport.scrollTop=pan.top+pan.y-e.clientY;}});for(const type of ['pointerup','pointercancel'])window.addEventListener(type,()=>{pan=null;if(drag?.moved)suppressClick=true;drag=null;});
- viewport.addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey){e.preventDefault();zoom=Math.max(.2,Math.min(3,zoom*(e.deltaY<0?1.1:.9)));resize();}},{passive:false});
+ $('collective-refresh').onclick=refresh;$('collective-search').oninput=render;$('collective-properties').onclick=()=>properties(panel.hidden);$('collective-close').onclick=()=>properties(false);$('collective-fit').onclick=fit;$('collective-minus').onclick=surface.zoomOut;$('collective-plus').onclick=surface.zoomIn;
  return {async open(){if(!opened){opened=true;render();await refresh();fit();}}};
 }
