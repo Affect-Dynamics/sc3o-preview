@@ -64,7 +64,7 @@ if(demoMode){
  infrastructure=await openInfrastructure(path.join(dir,'infrastructure.json'),{provider});
 }
 const collective=demoMode?null:createCollective();
-const assets={'/collective-ui.mjs':['collective-ui.mjs','text/javascript'],'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/graph.mjs':['graph.mjs','text/javascript'],'/graph-ui.mjs':['graph-ui.mjs','text/javascript'],'/demo-api.mjs':['demo-api.mjs','text/javascript'],'/style.css':['style.css','text/css']};
+const assets={'/stories.mjs':['stories.mjs','text/javascript'],'/collective-ui.mjs':['collective-ui.mjs','text/javascript'],'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/graph.mjs':['graph.mjs','text/javascript'],'/graph-ui.mjs':['graph-ui.mjs','text/javascript'],'/demo-api.mjs':['demo-api.mjs','text/javascript'],'/style.css':['style.css','text/css']};
 function json(res,status,value){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(value));}
 async function body(req,limit=512*1024){if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Error('JSON required');let size=0,chunks=[];for await(const chunk of req){size+=chunk.length;if(size>limit)throw Error('Request too large');chunks.push(chunk);}return JSON.parse(Buffer.concat(chunks).toString());}
 const server=http.createServer(demoMode?{requestTimeout:15000,headersTimeout:10000,connectionsCheckingInterval:1000}:{},async(req,res)=>{try{
@@ -88,7 +88,7 @@ const server=http.createServer(demoMode?{requestTimeout:15000,headersTimeout:100
  if(method==='GET'&&Object.hasOwn(assets,url.pathname)){const [file,type]=assets[url.pathname];res.writeHead(200,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store'});return res.end(await fs.readFile(path.join(root,'public',file)));}
  if(method==='GET'&&url.pathname==='/healthz'){let runtime=false;try{await loadRuntime();runtime=true;}catch{}return json(res,runtime?200:503,{ok:runtime,runtime,liveEnabled:process.env.SC3O_LIVE_ENABLED!=='0'});}
  if(method==='GET'&&url.pathname==='/api/workspace')return json(res,200,{...state,infrastructure:infraView(),connections:demoMode?{liveEnabled:false,azure:{configured:false,mode:'Demo only'},boxlite:{configured:false,box:null,context:'Demo only'},runtime:{configured:true}}:connectionStatus()});
- if(demoMode&&method==='POST'&&url.pathname==='/api/demo/order'){
+ if(method==='POST'&&((demoMode&&url.pathname==='/api/demo/order')||(!demoMode&&url.pathname==='/api/examples/order'))){
   // Only three bounded numbers can enter this fixed, trusted PEP. Never accept files,
   // graph definitions, credentials, paths, or adapter configuration from an anonymous caller.
   const now=Date.now();if(now-demoWindow>=60000){demoWindow=now;demoCount=0;}
@@ -101,7 +101,7 @@ const server=http.createServer(demoMode?{requestTimeout:15000,headersTimeout:100
   try{
    const p=fresh('order');p.input=Object.fromEntries(keys.map(k=>[k,input[k]]));
    const result=await executeProject(p,{action:'run',live:false});
-   return json(res,200,{...result,mode:'demo native · fixed order'});
+   return json(res,200,{...result,mode:'native · fixed order'});
   }finally{demoBusy=false;}
  }
  if(method==='GET'&&url.pathname==='/api/collective/status')return json(res,200,{configured:!!collective,demo:demoMode});

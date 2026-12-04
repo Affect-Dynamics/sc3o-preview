@@ -1,3 +1,4 @@
+import {createStories} from './stories.mjs';
 import {createCollectiveView} from './collective-ui.mjs';
 import {createGraphEditor} from './graph-ui.mjs';
 import {createDemoAPI} from './demo-api.mjs';
@@ -14,7 +15,8 @@ function clearNotice(){$('notice').hidden=true;}
 function mark(){dirty=true;$('save').textContent='Save *';}
 function capture(){if(!project)return;if(graph.pending())graph.apply();project.name=$('project-name').value;project.files[file]=$('source').value;project.input=JSON.parse($('input').value);project.serverUid=$('server-placement').value||'P001';}
 const collectiveView=createCollectiveView({api:remoteAPI});
-function page(name){$('projects-menu').open=false;document.querySelectorAll('.page').forEach(p=>p.hidden=p.id!==name);document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===name));if(name==='collective')collectiveView.open();}
+const stories=createStories({runOrder:async input=>{if(workspace.demo)return remoteAPI('/api/demo/order','POST',input);return remoteAPI('/api/examples/order','POST',input);},openOrder:input=>startExample('order',input)});
+function page(name){stories.leave();$('projects-menu').open=false;document.querySelectorAll('.page').forEach(p=>p.hidden=p.id!==name);document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===name));if(name==='collective')collectiveView.open();if(name==='examples')stories.open();}
 function projectList(){const list=$('project-list');list.replaceChildren();for(const p of workspace.projects){const b=el('button',p.name,p.id===project?.id?'active':'');b.onclick=()=>{if(busy)return;if((dirty||graph.pending())&&!confirm('Discard unsaved edits?'))return;openProject(p);page('pipelines');};list.append(b);}}
 function openProject(p){project=structuredClone(p);renderPlacement(project.serverUid||'P001');file=project.entry;dirty=false;lastResult=null;$('save').textContent='Save';$('project-name').value=project.name;$('project-meta').textContent=`${project.kind==='transfer'?'Host integration template':'Native IC3O project'} · ${Object.keys(project.files).length} files`;$('input').value=JSON.stringify(project.input,null,2);$('transfer-options').hidden=project.kind!=='transfer';$('live').checked=false;$('live').disabled=workspace.connections?.liveEnabled===false||$('server-placement').value!=='P001';$('transfer-mode-note').textContent=$('live').disabled?(workspace.demo?'Public demo: recorded simulated transfer only.':'Live cloud effects are disabled in this private deployment. Simulated transfer is available.'):'Use configured Azure + BoxLite (live)';showFile(file);renderResult(null);projectList();dock(null);}
 function showFile(name){file=name;$('source').value=project.files[file];$('file-name').textContent=file;$('entry-label').textContent='ENTRY: '+project.entry;$('set-entry').hidden=!file.startsWith('pep/')||file===project.entry;$('delete-file').hidden=file===project.entry;const tabs=$('file-tabs');tabs.replaceChildren();for(const f of Object.keys(project.files)){const b=el('button',f.split('/').at(-1),f===file?'active':'');b.title=f;b.onclick=()=>{if(graph.pending())return notice('Apply or discard graph edits first.',true);project.files[file]=$('source').value;showFile(f);};tabs.append(b);}drawFlow();}
@@ -100,5 +102,5 @@ try{
   workspace=await demoAPI('/api/workspace');
  }
  openProject(workspace.projects[0]);renderResources();
- if(workspace.demo)$('welcome-dialog').showModal();
+ if(workspace.demo)page('examples');
 }catch(e){notice(e.message,true);}
