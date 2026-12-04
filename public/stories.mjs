@@ -1,3 +1,4 @@
+import {renderNetwork} from './network-view.mjs';
 const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
 const svg=(tag,a={},text)=>{const e=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(a))e.setAttribute(k,v);if(text!==undefined)e.textContent=text;return e;};
 const node=(id,x,y,title,sub,kind='capability')=>({id,x,y,title,sub,kind});
@@ -35,9 +36,7 @@ export function createStories({runOrder,openOrder}){
   $('story-mode').textContent=s.mode;$('story-step').textContent='STEP '+(at+1)+' / '+s.steps.length;$('story-title').textContent=t.title;$('story-body').textContent=t.body;
   $('story-evidence').textContent=t.evidence==='runtime'?(result?result.error?('Runtime rejected: '+result.error+'\n'+JSON.stringify(result.trace||[],null,2)):('Native output\n'+JSON.stringify(result.output,null,2)+'\n'+(result.trace||[]).length+' trace events'): 'Waiting for actual runtime receipt…'):t.evidence;
   $('story-editor').hidden=!s.input;$('story-prev').disabled=at===0;$('story-next').disabled=at===s.steps.length-1;
-  const pos=new Map(s.nodes.map(n=>[n.id,n])),W=190,H=76;
-  s.edges.forEach(([a,b],i)=>{const p=pos.get(a),q=pos.get(b),dx=q.x-p.x,dy=q.y-p.y,scale=Math.min(W/2/Math.max(.01,Math.abs(dx)),H/2/Math.max(.01,Math.abs(dy)));const x=p.x+W/2+dx*scale,y=p.y+H/2+dy*scale,X=q.x+W/2-dx*scale,Y=q.y+H/2-dy*scale;const hot=t.edges.includes(i);c.append(svg('path',{d:'M'+x+' '+y+' Q'+((x+X)/2-dy*.09)+' '+((y+Y)/2+dx*.09)+' '+X+' '+Y,class:'story-wire'+(hot?' hot':'')}));});
-  for(const n of s.nodes){const hot=t.active.includes(n.id),g=svg('g',{class:'graph-node story-node '+n.kind+(hot?' hot':' dim')+(t.reject.includes(n.id)?' reject':''),transform:'translate('+n.x+' '+n.y+')'});g.append(svg('rect',{width:W,height:H,class:'node-body'}),svg('rect',{width:W,height:30,class:'node-head'}),svg('rect',{width:5,height:30,class:'node-accent'}),svg('text',{x:12,y:20,class:'node-title'},n.title),svg('text',{x:12,y:44,class:'node-sub'},n.sub),svg('text',{x:12,y:64,class:'story-value'},t.values[n.id]||''));c.append(g);}
+  renderNetwork(c,{width:900,height:520,markerId:'story-arrow',nodes:s.nodes.map(n=>({...n,width:190,height:76,subtitle:n.sub,value:t.values[n.id],state:(t.active.includes(n.id)?'hot':'dim')+(t.reject.includes(n.id)?' reject':'')})),edges:s.edges.map(([from,to],i)=>({from,to,className:'story-wire'+(t.edges.includes(i)?' hot':''),directed:false}))});
   const progress=$('story-progress');progress.replaceChildren();s.steps.forEach((x,i)=>{const b=document.createElement('button');b.textContent=(i+1)+' · '+x.title;b.className=i===at?'active':'';b.onclick=()=>{stop();at=i;render();};progress.append(b);});
  }
  async function load(){stop();at=0;result=null;const id=++request,s=stories[selected];render();if(s.input){try{const r=await runOrder(s.input);if(id===request){result=r;render();}}catch(e){if(id===request){result={error:'Execution unavailable: '+e.message};render();}}}}
