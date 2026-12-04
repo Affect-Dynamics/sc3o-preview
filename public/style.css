@@ -66,3 +66,5 @@
 .tool-provider{border-bottom:1px solid var(--line);padding:4px 0}.tool-provider summary{cursor:pointer;padding:6px 3px;font-weight:600;display:flex;justify-content:space-between;gap:5px}.tool-count{font:10px var(--mono);color:var(--muted)}
 .tool-operation{display:grid;gap:3px;padding:5px 3px 8px 9px}.tool-operation button{width:100%;text-align:left}.tool-state,.tool-signature,.tool-description{font:10px/1.4 var(--mono);color:var(--muted);overflow-wrap:anywhere}.tool-signature{color:var(--accent)}.tool-description{padding:2px 0}
 @media(max-width:800px){#pipelines .graph-workspace:has(.palette:not([hidden])){grid-template-columns: minmax(150px,195px) minmax(0,1fr)}}
+
+.host-wire{fill:none;stroke:#b4d2e0;stroke-width:2;stroke-dasharray:6 4;pointer-events:none}.host-node .node-body{stroke:#b4d2e0;stroke-dasharray:4 3}.host-node{cursor:pointer}.host-legend{font:10px var(--mono);color:var(--muted)}.context-focus{outline:2px solid var(--accent);outline-offset:-2px}
