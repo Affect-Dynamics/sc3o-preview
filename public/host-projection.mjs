@@ -13,7 +13,9 @@ export function hostProjection({project,entry,graph,positions,nodeWidth=210,live
   if(p){add('host:destination',p.x,p.y+156,live?'BoxLite':'Simulated BoxLite','DEFERRED DELIVERY',live?(connections.boxlite?.box||'Configured box'):'No cloud write','effect','connections');edge(effect.id,'host:destination','After guarantees');}
   edge('host:source','@intake','digest · size');
  }
- const fields=graph.inputs.filter(f=>!transfer||!['digest','size'].includes(f.name));
+ const bindings=project.intakeBindings||{},groups=new Map();if(!transfer)for(const f of graph.inputs){const b=bindings[f.name];if(!b)continue;const key=b.kind+':'+b.source;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(f.name);}
+ let i=0;for(const [key,names] of groups){add('host:binding:'+key,intake.x-236,intake.y-116*(++i),key.split(':')[1],key.startsWith('host:')?'HOST SOURCE':'INLINE SOURCE',names.join(' · '),'intake','invocation');edge('host:binding:'+key,'@intake',names.join(' · '));}
+ const fields=graph.inputs.filter(f=>(!transfer||!['digest','size'].includes(f.name))&&!Object.hasOwn(bindings,f.name));
  if(fields.length){add('host:input',intake.x-236,intake.y+10,'Invocation','USER INPUT',fields.map(f=>f.name).join(' · '),'intake','invocation');edge('host:input','@intake',fields.map(f=>f.name).join(' · '));}
  return {nodes,edges};
 }

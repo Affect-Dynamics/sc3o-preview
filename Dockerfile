@@ -6,7 +6,7 @@ FROM node:22-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production IC3O_ROOT=/opt/ic3o SC3O_DATA=/data SC3O_PORT=8788 SC3O_BIND=0.0.0.0 SC3O_PRIVATE_DEPLOY=1 SC3O_REQUIRE_RUNTIME=1 SC3O_LIVE_ENABLED=0
 COPY --from=runtime-fetch /opt/ic3o /opt/ic3o
-COPY package.json core.mjs server.mjs collective.mjs templates.mjs export.mjs infrastructure.mjs boxlite-provider.mjs remote-run.mjs ./
+COPY package.json core.mjs intake-sources.mjs server.mjs collective.mjs templates.mjs export.mjs infrastructure.mjs boxlite-provider.mjs remote-run.mjs ./
 COPY public ./public
 COPY test ./test
 COPY deploy/smoke.mjs ./deploy/smoke.mjs

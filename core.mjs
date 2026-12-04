@@ -1,3 +1,4 @@
+import {validateSources,resolveIntake} from './intake-sources.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -12,7 +13,7 @@ export function validateProject(p){
  const entries=Object.entries(p.files);if(entries.length<1||entries.length>40||!Object.hasOwn(p.files,p.entry)||!/^pep\//.test(p.entry))throw Error('Invalid entry or file count');
  let bytes=0;for(const [name,value] of entries){if(!filePattern.test(name)||name.split('/')[0]!==name.split('.').at(-1)||typeof value!=='string')throw Error('Invalid native file path');bytes+=Buffer.byteLength(value);}
  if(bytes>256*1024||Buffer.byteLength(JSON.stringify(p.input))>16*1024)throw Error('Project too large');
- return p;
+ validateSources(p);return p;
 }
 export async function writeProject(p,dir){validateProject(p);for(const [name,value] of Object.entries(p.files)){const dest=path.join(dir,name);await fs.mkdir(path.dirname(dest),{recursive:true});await fs.writeFile(dest,value,{flag:'wx'});}}
 export async function loadRuntime(root=process.env.IC3O_ROOT){if(!root||!path.isAbsolute(root)||root.includes('IC3O_ROOT='))throw Error('Set IC3O_ROOT to an absolute IC3O checkout directory, not a shell command');try{const runtime=await import(pathToFileURL(path.resolve(root,'runtime.mjs')).href);if(!['load','inspect','run'].every(k=>typeof runtime[k]==='function'))throw Error('Invalid runtime');return runtime;}catch(e){throw Error('Cannot load IC3O runtime: '+e.message);}}
@@ -32,7 +33,7 @@ export async function executeProject(p,{action='run',live=false,runtime,env=proc
   const bytes=live?await acquireBlob(env.AZURE_BLOB_URL,limit,fetcher):Buffer.from('sc3o sample blob\n');const digest=hash(bytes);input={digest,size:bytes.length,limit};hostTrace.push({kind:'Intake adapter',service:live?'Azure Blob Storage':'Simulated Azure',size:bytes.length,digest,passed:true});
   const local=path.join(dir,'payload.bin');await fs.writeFile(local,bytes,{mode:0o600});
   execution={deliver({args,step}){if(step.ref!=='boxlite-delivery.capability'||args.digest!==digest||args.size!==bytes.length)throw Error('Delivery arguments do not match acquired blob');const receipt=live?deliverBlob(bytes,local,env,runner):{digest,size:bytes.length,verified:true,simulated:true};hostTrace.push({kind:'Delivery adapter',service:live?'BoxLite':'Simulated BoxLite',...receipt,passed:true});return true;}};
- }else if(live)throw Error('Live adapters are only supported by the transfer template');
+ }else{if(live)throw Error('Live adapters are only supported by the transfer template');if(Object.keys(p.intakeBindings||{}).length)input=await resolveIntake(p,{env,fetcher,trace:hostTrace});}
  const result=native.run(network,input,trace,undefined,[],execution);output=result.output;return {ok:true,inspection,output,trace,hostTrace,mode:p.kind==='transfer'?(live?'live':'simulation'):'native'};
  }catch(e){return {ok:false,error:e.message,inspection,output,trace,hostTrace};}finally{await fs.rm(dir,{recursive:true,force:true});}
 }

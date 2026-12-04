@@ -100,3 +100,7 @@ The Collective tab reuses sc3o's graph styling, wire geometry, pan/zoom and prop
 ## Toolbox
 
 The existing capability palette is a docked searchable toolbox. Native operations insert typed nodes; Azure/BoxLite operations open the existing transfer template or infrastructure controls; MCP opens Collective inspection. Other adapters are explicitly marked not implemented. Port-specific searches return only compatible insertable operations. Provider declarations live in public/toolbox.mjs; the UI does not grant authority or claim live connectivity.
+
+## Multiple Intake sources
+
+Native projects may bind each scalar Intake field independently to a manual value, an inline JSON/CSV source (including file upload), or a named host source configured in SC3O_INTAKE_SOURCES. Host kinds: http-json, http-csv, file-json, file-csv, env-json. JSON pointers select fields, e.g. /available or /0/price. CSV fields are text; explicit conversion is available. No implicit coercion. A source is acquired once per invocation and fields are validated before native execution. Host source endpoints and file paths are administrator configuration, not browser parameters. HTTP is HTTPS GET, bounded, no redirects. Optional tokenEnv must reference SC3O_SOURCE_TOKEN_*; source values and secrets are not in the source catalog. Inline data and bindings persist with the project, so use synthetic nonsecret data. Host sources disabled in public deployments and on remote execution placement; anonymous demo retains fixed execution only. The existing byte-transfer template remains separate.

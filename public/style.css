@@ -68,3 +68,5 @@
 @media(max-width:800px){#pipelines .graph-workspace:has(.palette:not([hidden])){grid-template-columns: minmax(150px,195px) minmax(0,1fr)}}
 
 .host-wire{fill:none;stroke:#b4d2e0;stroke-width:2;stroke-dasharray:6 4;pointer-events:none}.host-node .node-body{stroke:#b4d2e0;stroke-dasharray:4 3}.host-node{cursor:pointer}.host-legend{font:10px var(--mono);color:var(--muted)}.context-focus{outline:2px solid var(--accent);outline-offset:-2px}
+
+#intake-sources-panel{display:grid;gap:7px}#intake-sources-panel details{border:1px solid var(--line);padding:7px;display:grid;gap:5px}#intake-sources-panel textarea{width:100%;height:75px}#intake-sources-panel input,#intake-sources-panel select{width:100%;min-width:0}.intake-binding{display:grid;gap:5px;border-top:1px solid var(--line);padding:7px 0}.intake-binding strong{font:12px var(--mono);color:var(--accent)}
