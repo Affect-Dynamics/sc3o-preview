@@ -29,13 +29,15 @@ const stories=[
  step('Verify what arrived','The receiving adapter reports a matching digest and byte count. This simulation makes no claim that a cloud transfer occurred.',['box','receipt'],[3],{receipt:'Digest matches'},'Simulated receipt · no external services contacted')]}
 ];
 export function createStories({runOrder,openOrder}){
- let selected=0,at=0,timer=null,result=null,request=0,loaded=false;
+ let selected=0,at=0,timer=null,result=null,request=0,loaded=false,currentInput=null;
  const context=createContextStack({id:'story',title:'Example'});let selectedNode=null;
  const select=$('story-select');stories.forEach((s,i)=>{const o=document.createElement('option');o.value=i;o.textContent=s.name;select.append(o);});
  const stop=()=>{clearInterval(timer);timer=null;$('story-play').textContent='Play ▶';};
  function render(){
-  const s=stories[selected],t=s.steps[at],c=$('story-canvas');c.replaceChildren();
-  $('story-mode').textContent=s.mode;$('story-step').textContent='STEP '+(at+1)+' / '+s.steps.length;$('story-title').textContent=t.title;$('story-body').textContent=t.body;
+  const s=stories[selected],t=s.steps[at],c=$('story-canvas');
+ $('story-inputs').hidden=!s.input;
+ $('story-live-result').textContent=s.input?(result?(result.ok?'Actual result: '+JSON.stringify(result.output):'Rejected / unavailable: '+result.error):'Executing native network…'):'';c.replaceChildren();
+  $('story-mode').textContent=s.mode+(s.input?' · guided sequence uses original sample inputs':'');$('story-step').textContent='STEP '+(at+1)+' / '+s.steps.length;$('story-title').textContent=t.title;$('story-body').textContent=t.body;
   $('story-evidence').textContent=t.evidence==='runtime'?(result?result.error?('Runtime rejected: '+result.error+'\n'+JSON.stringify(result.trace||[],null,2)):('Native output\n'+JSON.stringify(result.output,null,2)+'\n'+(result.trace||[]).length+' trace events'): 'Waiting for actual runtime receipt…'):t.evidence;
   $('story-editor').hidden=!s.input;$('story-prev').disabled=at===0;$('story-next').disabled=at===s.steps.length-1;
   const nested=context.current().id==='allocation';
@@ -48,10 +50,11 @@ export function createStories({runOrder,openOrder}){
   }else renderNetwork(c,{width:900,height:520,markerId:'story-arrow',nodes:s.nodes.map(n=>({...n,width:190,height:76,subtitle:n.sub,value:t.values[n.id],state:(t.active.includes(n.id)?'hot':'dim')+(t.reject.includes(n.id)?' reject':'')})),edges:s.edges.map(([from,to],i)=>({from,to,className:'story-wire'+(t.edges.includes(i)?' hot':''),directed:false})),onSelect:id=>{selectedNode=id;const n=s.nodes.find(n=>n.id===id);renderProperties($('story-selection'),{title:n.title,subtitle:n.sub,fields:t.values[id]?[{label:'CURRENT VALUE',value:t.values[id]}]:[],actions:id==='allocate'&&s.input?[{label:'Open nested network ↗',run:()=>{stop();context.enter({id:'allocation',title:'Allocation PEP'});render();}}]:[]});}});
   const progress=$('story-progress');progress.replaceChildren();s.steps.forEach((x,i)=>{const b=document.createElement('button');b.textContent=(i+1)+' · '+x.title;b.className=i===at?'active':'';b.onclick=()=>{stop();context.reset();$('story-selection').replaceChildren();at=i;render();};progress.append(b);});
  }
- async function load(){stop();context.reset();$('story-selection').replaceChildren();at=0;result=null;const id=++request,s=stories[selected];render();if(s.input){try{const r=await runOrder(s.input);if(id===request){result=r;render();}}catch(e){if(id===request){result={error:'Execution unavailable: '+e.message};render();}}}}
+ async function load(){stop();context.reset();$('story-selection').replaceChildren();at=0;result=null;const id=++request,s=stories[selected];currentInput=s.input?{...s.input}:null;if(currentInput)for(const [k,v] of Object.entries(currentInput))$('story-inputs').elements[k].value=v;render();if(s.input){try{const r=await runOrder(currentInput);if(id===request){result=r;render();}}catch(e){if(id===request){result={error:'Execution unavailable: '+e.message};render();}}}}
  function advance(){context.reset();$('story-selection').replaceChildren();if(at<stories[selected].steps.length-1){at++;render();}else stop();}
  select.onchange=()=>{selected=Number(select.value);load();};$('story-restart').onclick=load;$('story-next').onclick=()=>{stop();advance();};$('story-prev').onclick=()=>{stop();context.reset();$('story-selection').replaceChildren();at=Math.max(0,at-1);render();};
  $('story-play').onclick=()=>{if(timer){stop();return;}context.reset();$('story-selection').replaceChildren();if(at===stories[selected].steps.length-1)at=0;render();$('story-play').textContent='Pause';timer=setInterval(advance,4200);};
- $('story-editor').onclick=()=>{stop();openOrder(stories[selected].input);};
+ $('story-inputs').onsubmit=async e=>{e.preventDefault();stop();context.reset();currentInput=Object.fromEntries([...new FormData(e.target)].map(([k,v])=>[k,Number(v)]));const id=++request;result=null;$('story-live-result').textContent='Executing native network…';try{const r=await runOrder(currentInput);if(id===request){result=r;$('story-live-result').textContent=r.ok?'Actual result: '+JSON.stringify(r.output):'Rejected: '+r.error;}}catch(e){if(id===request){result={error:e.message};$('story-live-result').textContent='Execution unavailable: '+e.message;}}};
+ $('story-editor').onclick=()=>{stop();openOrder(currentInput||stories[selected].input);};
  return {open(){if(!loaded){loaded=true;load();}else render();},leave:stop};
 }

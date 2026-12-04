@@ -44,3 +44,16 @@
 @media(max-width:760px){.story-workspace{grid-template-columns:1fr;grid-template-rows:minmax(220px,1fr) auto;overflow:auto}.story-explanation{border-left:0;border-top:1px solid var(--line);padding:12px}.story-progress button{flex:none}}
 
 .context-trail{display:flex;align-items:center;gap:3px;min-width:0;flex-wrap:wrap}.context-trail button{background:transparent;border-color:transparent;max-width:220px;overflow:hidden;text-overflow:ellipsis}.context-trail button:disabled{opacity:1;color:var(--accent)}#story-selection:not(:empty){border-top:1px solid var(--line);padding-top:12px;display:grid;gap:7px}#story-selection button{white-space:normal;text-align:left}
+
+/* Application workbench: graph alongside the actual task, not an empty fullscreen diagram. */
+.project-workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,370px);flex:1;min-height:0}
+.project-workspace:has(.project-side[hidden]){grid-template-columns:minmax(0,1fr)}
+.project-side{min-width:0;overflow:auto;border-left:1px solid var(--line);background:var(--bg);padding:8px;display:flex;flex-direction:column;gap:8px}
+.project-side .resource{padding:8px;gap:8px;flex-wrap:wrap}.project-side .resource .content{min-width:100px}.project-side .resource p{font-size:11px;overflow-wrap:anywhere}.project-side .resource .muted{font-size:10px}
+#project-placement,#project-configure{margin:8px}#project-fields{display:grid;gap:8px}#project-fields label,#story-inputs label{display:grid;gap:3px;color:var(--muted);font-size:11px}#project-fields input:not([type=checkbox]),#story-inputs input{width:100%}
+#project-output{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:1px;background:var(--line)}.output-value{padding:10px;background:var(--panel);overflow-wrap:anywhere}.output-value small{display:block;color:var(--muted)}.output-value strong{font:600 20px var(--mono);color:var(--accent)}
+.project-run{width:100%;display:block;white-space:normal;text-align:left;border:0;border-bottom:1px solid var(--line);padding:8px;font:11px var(--mono)}
+#story-inputs{display:grid;gap:8px;padding-bottom:10px}#story-live-result:not(:empty){font:12px/1.5 var(--mono);padding:10px;border:1px solid var(--line);color:var(--accent);overflow-wrap:anywhere}
+.focus-mode .project-side{display:none}.focus-mode .project-workspace{grid-template-columns:1fr}
+@media(max-width:850px){.project-workspace{grid-template-columns:minmax(0,1fr) 285px}}
+@media(max-width:650px){.project-workspace{display:flex;flex-direction:column;overflow:auto}.project-workspace .graph-shell{min-height:320px;flex:none;height:50vh}.project-side{overflow:visible;border-left:0;border-top:1px solid var(--line)}}

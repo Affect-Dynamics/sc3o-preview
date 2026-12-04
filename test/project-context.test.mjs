@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {projectContext,receiptContext} from '../public/project-context.mjs';
+const workspace={connections:{runtime:{configured:true},azure:{configured:true,mode:'host'},boxlite:{configured:true,context:'cloud'},liveEnabled:true},infrastructure:{servers:[{uid:'P001',status:'ready'}]},runs:[{projectId:'a'},{projectId:'b'}]};
+test('project dependencies resolve by project context',()=>{assert.deepEqual(projectContext({id:'a',kind:'native'},workspace).resources.map(x=>x.id),['runtime']);const p=projectContext({id:'a',kind:'transfer'},workspace);assert.deepEqual(p.resources.map(x=>x.id),['runtime','azure','boxlite']);assert.equal(p.runs.length,1);assert.equal(p.liveAvailable,true);});
+test('receipt exposes output',()=>assert.deepEqual(receiptContext({ok:true,output:{total:1250}}).fields,[{label:'total',value:'1250'}]));
